@@ -20,12 +20,14 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, now_string
-from .models import ActionInput, CreateCareTeamLink, CreateExam, CreatePatient, Login, DemoProfile, DocumentReview
+from .models import (ActionInput, CreateCareTeamLink, CreateExam, CreateExamDocumentV2, CreatePatient,
+                     Login, DemoProfile, DocumentReview)
+from pydantic import ValidationError
 from .security import PERMISSIONS, check_password, subject_from_token, token_for
 from .settings import Settings
 from .documents import MAX_FILE_BYTES, validate_document
 from .range_review import read_ranges, synthetic_pdf
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 POLICY = {'version': 'demo-review-v1', 'confidence_threshold': 0.9}
 UNITS = {'demo_marker_a': 'demo_unit', 'demo_marker_b': 'demo_unit'}
@@ -186,7 +188,9 @@ def create_app(settings=None):
         return {**{k: doc[k] for k in ('document_id', 'patient_id', 'filename', 'content_type',
                 'size_bytes', 'status', 'created_at', 'audit')},
                 'revision': doc.get('revision', 1), 'review_reason': doc.get('review_reason', ''),
-                'updated_at': doc.get('updated_at', doc['created_at'])}
+                'updated_at': doc.get('updated_at', doc['created_at']),
+                'origin': doc.get('origin'), 'origin_center': doc.get('origin_center'),
+                'created_by_role': doc.get('created_by_role')}
 
     def document_scope(ctx, user):
         scope = {'client_id': ctx.client_id, 'patient_id': {'$in': list(ctx.patient_ids)}}
@@ -428,6 +432,77 @@ def create_app(settings=None):
             query['clinician_id'] = clinician_id
         found = request.app.state.db.care_team_links.find(query).sort('created_at', -1).limit(200)
         return {'results': [public_link(link) for link in found]}
+
+    FILE_KINDS = {'application/pdf': 'pdf', 'image/png': 'image', 'image/jpeg': 'image', 'video/mp4': 'video'}
+
+    @app.post('/api/v1/patients/{patient_id}/exam-documents', status_code=201)
+    async def upload_patient_document(patient_id: str, request: Request, user=Depends(current_user),
+                                      idempotency_key: str | None = Header(default=None),
+                                      x_file_name: str | None = Header(default=None),
+                                      x_exam_origin: str | None = Header(default=None),
+                                      x_origin_center: str | None = Header(default=None)):
+        """Carga de examen por profesional u operador, con origen (contrato, sección 4).
+
+        La carga del propio paciente sigue en POST /api/v1/exam-documents, sin cambios.
+        """
+        ctx = staff_access(request, user, 'exam:create_internal', 'exam:create_external',
+                           'exam:create_external_assigned')
+        db = request.app.state.db
+        if request.query_params or any(h in request.headers for h in ('x-client-id', 'x-patient-id', 'x-clinician-id')):
+            fail('INVALID_INPUT', 422)
+        # Regla explícita del contrato: operador marcando 'internal' -> 403, nunca el 422 genérico.
+        if x_exam_origin == 'internal' and 'exam:create_internal' not in ctx.permissions:
+            staff_event(db, ctx, 'upload_document', patient_id, 'denied')
+            fail('ORIGIN_NOT_ALLOWED', 403)
+        key = require_key(idempotency_key)
+        try:
+            meta = CreateExamDocumentV2(
+                patient_id=patient_id, origin=x_exam_origin,
+                origin_center=unquote(x_origin_center) if x_origin_center else None,
+                file_kind=FILE_KINDS.get(request.headers.get('content-type', ''), 'unsupported'))
+        except ValidationError:
+            fail('INVALID_INPUT', 422)
+        if meta.origin == 'external' and not ctx.permissions & {'exam:create_external', 'exam:create_external_assigned'}:
+            fail('ORIGIN_NOT_ALLOWED', 403)
+        # Operador: cualquier paciente del tenant. Clínico: solo con vínculo. Si no, 404 unificado.
+        patient = visible_patient(db, ctx, meta.patient_id, user['subject']['id'])
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_FILE_BYTES:
+                fail('FILE_TOO_LARGE', 413)
+            data.extend(chunk)
+        content = bytes(data)
+        try:
+            filename, media_type = validate_document(x_file_name, request.headers.get('content-type', ''), content)
+        except ValueError as error:
+            fail(str(error), 422)
+        digest = fingerprint({'filename': filename, 'sha256': sha256(content).hexdigest(),
+                              **meta.model_dump()})
+        lookup = {'client_id': ctx.client_id, 'created_by': ctx.actor_id, 'creation_key': key}
+        def replay(existing):
+            if existing['creation_hash'] != digest:
+                fail('IDEMPOTENCY_CONFLICT', 409)
+            return public_document(existing)
+        existing = db.exam_documents.find_one(lookup)
+        if existing:
+            return replay(existing)
+        identifier, timestamp = uuid4().hex, now_string()
+        event = {'actor_id': ctx.actor_id, 'action': 'upload_document', 'occurred_at': timestamp,
+                 'origin': ctx.origin, 'result': 'success', 'target_id': identifier,
+                 'exam_origin': meta.origin, 'actor_role': ctx.role}
+        document = {'_id': identifier, 'document_id': identifier, 'client_id': ctx.client_id,
+                    'patient_id': patient['patient_id'],
+                    'clinician_ids': linked_clinicians(db, ctx.client_id, patient['patient_id']),
+                    'filename': filename, 'content_type': media_type, 'size_bytes': len(content),
+                    'content': content, 'status': 'received', 'revision': 1, 'updated_at': timestamp,
+                    'review_reason': '', 'created_at': timestamp, 'created_by': ctx.actor_id,
+                    'created_by_role': ctx.role, 'origin': meta.origin, 'origin_center': meta.origin_center,
+                    'file_kind': meta.file_kind, 'creation_key': key, 'creation_hash': digest, 'audit': [event]}
+        try:
+            db.exam_documents.insert_one(document)
+        except DuplicateKeyError:
+            return replay(db.exam_documents.find_one(lookup))
+        return public_document(document)
 
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):

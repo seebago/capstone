@@ -281,3 +281,94 @@ def test_list_links_rejects_tenant_param_and_other_roles(setup):
     assert links(setup, patient_id='no valido!').status_code == 422
     for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
         assert links(setup, role=role).status_code == 403, role
+
+
+# --- 7. Exámenes con origen (interno/externo) ------------------------------------------
+
+from mvp.range_review import synthetic_pdf  # noqa: E402  (PDF sintético válido ya usado en test_mvp)
+
+
+def staff_upload(setup, role, patient_id, origin, center=None, key=None, data=None,
+                 name='examen-ficticio.pdf', media='application/pdf'):
+    client, _, headers = setup
+    extra = {'X-Exam-Origin': origin} if origin else {}
+    if center is not None:
+        extra['X-Origin-Center'] = center
+    return client.post(f'/api/v1/patients/{patient_id}/exam-documents', content=data or synthetic_pdf(),
+                       headers={**headers[role], 'Content-Type': media, 'X-File-Name': name,
+                                'Idempotency-Key': key or uuid4().hex, **extra})
+
+
+def test_operator_creating_internal_exam_gets_explicit_403(setup):
+    """Prueba prioritaria 3: operador con origin='internal' -> 403 explícito, no 422."""
+    _, db, _ = setup
+    for center in (None, 'Centro Externo'):  # aunque además el payload sea inválido para el validador
+        response = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'internal', center)
+        assert response.status_code == 403 and response.json()['detail'] == 'ORIGIN_NOT_ALLOWED'
+    assert db.security_events.find_one({'action': 'upload_document', 'actor_id': 'user_operator_alpha',
+                                        'result': 'denied'})
+
+
+def test_operator_uploads_external_exam_for_any_patient_of_tenant(setup):
+    client, db, headers = setup
+    # Sin vínculo con nadie: el operador igual puede (es su rol); el centro admite tildes (percent-encoding).
+    response = staff_upload(setup, 'operator.alpha', 'patient_alpha_unlinked', 'external', 'Cl%C3%ADnica%20%C3%91u%C3%B1oa')
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data['origin'] == 'external' and data['origin_center'] == 'Clínica Ñuñoa'
+    assert data['created_by_role'] == 'operator' and data['patient_id'] == 'patient_alpha_unlinked'
+    stored = db.exam_documents.find_one({'document_id': data['document_id']})
+    assert stored['client_id'] == 'demo_alpha' and stored['created_by'] == 'user_operator_alpha'
+
+
+def test_external_requires_center_and_internal_rejects_center(setup):
+    assert staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external').status_code == 422
+    assert staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal', 'Centro X').status_code == 422
+    assert staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'otro').status_code == 422
+    assert staff_upload(setup, 'clinician.alpha', 'patient_alpha', None).status_code == 422
+
+
+def test_clinician_uploads_internal_and_external_only_for_linked_patients(setup):
+    client, _, headers = setup
+    internal = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal')
+    assert internal.status_code == 201 and internal.json()['origin_center'] is None
+    external = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'external', 'Laboratorio Ficticio')
+    assert external.status_code == 201
+    # Aparecen en la bandeja existente del clínico y del paciente.
+    ids = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=headers['clinician.alpha']).json()}
+    assert {internal.json()['document_id'], external.json()['document_id']} <= ids
+    ids = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=headers['patient.alpha']).json()}
+    assert internal.json()['document_id'] in ids
+    # Sin vínculo: mismo 404 que inexistente.
+    response = staff_upload(setup, 'clinician.alpha', 'patient_alpha_unlinked', 'internal')
+    assert response.status_code == 404 and response.json()['detail'] == 'PATIENT_NOT_FOUND'
+
+
+def test_cross_tenant_exam_creation_is_404(setup):
+    """Prueba prioritaria 1 (creación): clínico/operador de A no crea examen de paciente de B."""
+    for role, origin, center in [('clinician.alpha', 'internal', None), ('operator.alpha', 'external', 'Centro')]:
+        response = staff_upload(setup, role, 'patient_beta', origin, center)
+        assert response.status_code == 404 and response.json()['detail'] == 'PATIENT_NOT_FOUND', role
+
+
+def test_staff_upload_rejects_spoofing_and_other_roles(setup):
+    client, _, headers = setup
+    forged = client.post('/api/v1/patients/patient_alpha/exam-documents?client_id=demo_beta', content=synthetic_pdf(),
+                         headers={**headers['operator.alpha'], 'Content-Type': 'application/pdf',
+                                  'X-File-Name': 'a.pdf', 'Idempotency-Key': uuid4().hex,
+                                  'X-Exam-Origin': 'external', 'X-Origin-Center': 'Centro'})
+    assert forged.status_code == 422
+    assert staff_upload(setup, 'admin.alpha', 'patient_alpha', 'external', 'Centro').status_code == 403
+    assert staff_upload(setup, 'patient.alpha', 'patient_alpha', 'external', 'Centro').status_code == 403
+    # El contenido se sigue validando con validate_document (HTML disfrazado de PDF -> 422).
+    fake = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro', data=b'<html>x</html>')
+    assert fake.status_code == 422
+
+
+def test_staff_upload_idempotency(setup):
+    key = uuid4().hex
+    a = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro A', key=key)
+    b = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro A', key=key)
+    assert a.status_code == 201 and a.json()['document_id'] == b.json()['document_id']
+    c = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro B', key=key)
+    assert c.status_code == 409 and c.json()['detail'] == 'IDEMPOTENCY_CONFLICT'

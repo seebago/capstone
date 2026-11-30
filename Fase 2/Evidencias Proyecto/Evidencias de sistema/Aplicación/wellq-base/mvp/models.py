@@ -107,3 +107,23 @@ class CreateCareTeamLink(StrictModel):
     """Asignación paciente-clínico (cierra ST-027). Ambos deben existir en el client_id del token."""
     patient_id: str = Field(pattern=IDENTIFIER)
     clinician_id: str = Field(pattern=IDENTIFIER)
+
+
+class CreateExamDocumentV2(StrictModel):
+    """Metadatos de un examen cargado por personal clínico u operador (contrato, sección 4).
+
+    El archivo viaja como cuerpo binario, igual que la carga existente del paciente;
+    estos campos se arman desde la ruta y los headers y se validan aquí.
+    """
+    patient_id: str = Field(pattern=IDENTIFIER)
+    origin: Literal['internal', 'external']
+    origin_center: str | None = Field(default=None, min_length=2, max_length=120)  # obligatorio si external
+    file_kind: Literal['pdf', 'image', 'video']
+
+    @model_validator(mode='after')
+    def origin_requires_center(self):
+        if self.origin == 'external' and not self.origin_center:
+            raise ValueError('origin_center is required when origin is external')
+        if self.origin == 'internal' and self.origin_center:
+            raise ValueError('origin_center is only valid when origin is external')
+        return self
