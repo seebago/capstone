@@ -414,6 +414,21 @@ def create_app(settings=None):
         staff_event(db, ctx, 'assign_care_team', identifier)
         return public_link(link)
 
+    @app.get('/api/v1/care-team-links')
+    def list_links(request: Request, user=Depends(current_user),
+                   patient_id: str | None = Query(default=None, pattern=r'^[A-Za-z0-9_-]{1,80}$'),
+                   clinician_id: str | None = Query(default=None, pattern=r'^[A-Za-z0-9_-]{1,80}$')):
+        ctx = staff_access(request, user, 'care_team:read')
+        if set(request.query_params) - {'patient_id', 'clinician_id'}:
+            fail('INVALID_INPUT', 422)
+        query = {'client_id': ctx.client_id}
+        if patient_id:
+            query['patient_id'] = patient_id
+        if clinician_id:
+            query['clinician_id'] = clinician_id
+        found = request.app.state.db.care_team_links.find(query).sort('created_at', -1).limit(200)
+        return {'results': [public_link(link) for link in found]}
+
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):
         access(request, user, 'exam:read')

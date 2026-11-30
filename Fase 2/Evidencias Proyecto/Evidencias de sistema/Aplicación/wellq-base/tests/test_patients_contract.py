@@ -250,3 +250,34 @@ def test_same_logical_link_in_two_tenants_does_not_collide(setup):
     assert new_patient(setup, role='admin.beta', patient_id=pid).status_code == 201
     assert link(setup, pid, 'clinician_alpha', 'admin.alpha').status_code == 201
     assert link(setup, pid, 'clinician_beta', 'admin.beta').status_code == 201
+
+
+# --- 6. Listado de vínculos ----------------------------------------------------------
+
+def links(setup, role='admin.alpha', **params):
+    client, _, headers = setup
+    return client.get('/api/v1/care-team-links', params=params, headers=headers[role])
+
+
+def test_list_links_filters_by_patient_and_clinician(setup):
+    pid = new_patient(setup).json()['patient_id']
+    created = link(setup, pid).json()
+    by_patient = links(setup, patient_id=pid).json()['results']
+    assert [l['link_id'] for l in by_patient] == [created['link_id']]
+    by_clinician = [l['patient_id'] for l in links(setup, clinician_id='clinician_alpha').json()['results']]
+    assert pid in by_clinician and 'patient_alpha' in by_clinician  # incluye el vínculo sembrado
+    both = links(setup, patient_id=pid, clinician_id='clinician_alpha').json()['results']
+    assert len(both) == 1
+
+
+def test_list_links_is_scoped_to_tenant(setup):
+    beta = links(setup, role='admin.beta').json()['results']
+    assert beta and all(l['clinician_id'] == 'clinician_beta' for l in beta)
+    assert links(setup, role='admin.alpha', clinician_id='clinician_beta').json()['results'] == []
+
+
+def test_list_links_rejects_tenant_param_and_other_roles(setup):
+    assert links(setup, client_id='demo_beta').status_code == 422
+    assert links(setup, patient_id='no valido!').status_code == 422
+    for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
+        assert links(setup, role=role).status_code == 403, role
