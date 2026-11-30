@@ -654,3 +654,70 @@ La cuenta seebago autenticada por Git Credential Manager permitió publicar feat
 | Fecha | Herramienta | Aporte | Evidencia | Validado por | Estado |
 |---|---|---|---|---|---|
 | 2026-11-30 | Claude (vía Vicente) | Auditoría de `wellq-base` contra ST-027, propuesta de contrato de API para pacientes/asignación/exámenes | `feature/patients-care-team-contract-2026-11-30` (commit `769f754`), `wellq-base/docs/CONTRATO_API_PACIENTES_EXAMENES.md` | Pendiente equipo (Sebastián/Aron) | Propuesta publicada, implementación pendiente |
+
+## 30 de noviembre de 2026 (tarde) — implementación del contrato de pacientes y asignación (frente Vicente)
+
+Rama: `feature/patients-care-team-contract-2026-11-30`, la misma de la propuesta, partida de `origin/main`. Código en `Fase 2/.../wellq-base/mvp/`. No se tocó la lógica de las rutas existentes ni otras carpetas.
+
+**Antes de empezar:**
+- El worktree `.worktrees/patients-contract` venía con rutas de otro entorno (`/sessions/...`). Se arregló con `git worktree repair`, que solo reescribe los enlaces y no toca archivos ni ramas.
+- Se leyeron `AGENTS.md`, las tres bitácoras y el contrato.
+- Línea base: **62 pruebas OK** contra MongoDB local real (puerto 27018, sin mocks).
+- El stash `wip-pendiente-antes-de-branch-vicente-2026-11-30` del checkout principal **no se tocó**.
+
+**Implementado (un commit por punto, la suite completa corrida después de cada uno):**
+
+1. **Roles `operator` y `admin`** con los permisos exactos de la sección 1 del contrato, más los permisos nuevos del clínico. Admin y operador no tienen alcance en las rutas existentes de exámenes (403). Se sembraron usuarios sintéticos `admin.{alpha,beta}` y `operator.{alpha,beta}`. (`c6d2d6e`)
+2. **`POST /api/v1/patients`** (solo admin):
+   - El `client_id` sale del JWT, el `_id` es UUID y se guarda con la forma vigente de `patients`.
+   - 409 `PATIENT_ALREADY_EXISTS` por el índice único `(client_id, patient_id)`.
+   - Auditoría en `security_events`.
+   - (`8af8abd`)
+3. **`GET /api/v1/patients?query=`** (admin y operador): ruta nueva, y `GET /api/patients` del clínico no se tocó. La búsqueda es por palabras, escapada (sin inyección de regex), y `?client_id=` da 422. (`c7c40c9`)
+4. **`GET /api/v1/patients/{patient_id}`** con **404 unificado**: el mismo `PATIENT_NOT_FOUND` si no existe, si es de otro tenant o si el clínico no tiene vínculo. (`16bfe12`)
+5. **`POST /api/v1/care-team-links`** (solo admin), **cierra ST-027**:
+   - 404 `PATIENT_NOT_FOUND`/`CLINICIAN_NOT_FOUND` y 409 `LINK_ALREADY_EXISTS` por el índice único existente.
+   - El `clinic_id` sale del registro del clínico.
+   - (`7cf2d70`)
+6. **`GET /api/v1/care-team-links`** con filtros `patient_id` y `clinician_id` (admin). (`d2469cd`)
+7. **Exámenes con origen:**
+   - `CreateExamDocumentV2`, con el validador del contrato.
+   - Ruta nueva `POST /api/v1/patients/{patient_id}/exam-documents`: cuerpo binario, con `X-Exam-Origin` y `X-Origin-Center` en headers. La carga del paciente no cambia.
+   - **Operador con `internal` recibe 403 `ORIGIN_NOT_ALLOWED`**, antes de validar el modelo y auditado.
+   - El operador puede cargar para cualquier paciente del tenant; el clínico solo con vínculo (404 si no).
+   - (`d510d2e`)
+8. **`validate_document()`** solo aceptaba PDF, PNG y JPEG. **Sí se cambió:**
+   - Rama nueva de `video/mp4` con validación estructural mínima: cajas ISO BMFF acotadas, `ftyp` con marca MP4 (no QuickTime) y `moov` presente. No decodifica el video.
+   - El `else` de imagen pasó a `elif`, y un `else` final rechaza tipos sin validación propia.
+   - Las ramas PDF e imagen no cambiaron.
+   - **Efecto lateral probado:** la carga del paciente también acepta mp4, y `range-review` responde `unsupported`.
+   - (`2be6603`)
+
+El contrato se actualizó a lo implementado (`522f63c`), con 4 decisiones de Vicente:
+- `first_name`/`last_name` en vez de `full_name`.
+- Códigos de error en el estilo vigente en MAYÚSCULAS.
+- Transporte de la carga por headers en una ruta por paciente.
+- Validación mínima de mp4.
+
+**Probado:** suite completa **98 OK** (`test_domain` 22, `test_mvp` 37, `test_ranges` 3 y `test_patients_contract` 36 nuevas), más 15 subpruebas, contra MongoDB local real. Las 5 pruebas prioritarias de la sección 6 del contrato están cubiertas:
+
+| # | Prueba prioritaria | Resultado |
+|---|---|---|
+| 1 | Acceso cruzado entre tenants | 404, no 403, en lectura y en creación de examen |
+| 2 | Paciente sin vínculo | Mismo 404 que uno inexistente |
+| 3 | Operador creando examen `internal` | 403 explícito |
+| 4 | Flujo admin → paciente → vínculo → clínico | El clínico lo ve en la ruta nueva y en `GET /api/patients` |
+| 5 | Mismo `patient_id` o vínculo lógico en dos tenants | Sin choque |
+
+**No probado / pendiente:**
+- **El frontend no tiene pantallas para admin ni operador.** `mvp/static/app.js` asume paciente o clínico, y el login demo por botones solo ofrece esos dos roles. Son de Aron.
+- **`DELETE /api/v1/care-team-links/{id}`** no se implementó: el contrato lo deja abierto (sección 7).
+- **Cuenta de usuario del paciente:** el alta crea el registro de paciente, no su cuenta para iniciar sesión. `user:manage` no tiene endpoint.
+- **Anonimización de `document_id` (RUT):** la ficha la devuelve a admin, operador y clínico con vínculo. Sigue abierta (sección 7, ST-004).
+- **Video:** el límite de 4 MB alcanza para pocos segundos, se guarda en el documento Mongo (máximo 16 MB por documento) y no se previsualiza en la UI.
+- **Ratificación:** el contrato sigue pendiente de ratificar por Sebastián y Aron.
+
+| Fecha | Herramienta | Aporte | Evidencia | Validado por | Estado |
+|---|---|---|---|---|---|
+| 2026-11-30 | Claude (vía Vicente) | Implementación del contrato de pacientes, asignación y exámenes (8 puntos) con 36 pruebas nuevas; reparación del worktree | `feature/patients-care-team-contract-2026-11-30` (`c6d2d6e`..`522f63c`), `wellq-base/tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, pendiente de revisión |
+
