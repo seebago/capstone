@@ -70,3 +70,9 @@ def initialize(db, password):
                email=f'clinician.{tenant}@wellq.test', email_norm=f'clinician.{tenant}@wellq.test',
                password_hash=hash_password(password), roles=['clinician'], state='active',
                first_name='Demo', last_name='Clinician', subject={'kind': 'clinician', 'id': clinician_id})
+        # Roles del contrato de pacientes/asignación: un admin y un operador sintéticos por tenant.
+        for role in ('admin', 'operator'):
+            insert('users', f'user_{role}_{tenant}', client_id=client_id,
+                   email=f'{role}.{tenant}@wellq.test', email_norm=f'{role}.{tenant}@wellq.test',
+                   password_hash=hash_password(password), roles=[role], state='active',
+                   first_name='Demo', last_name=role.title(), subject={'kind': role, 'id': f'{role}_{tenant}'})

@@ -6,9 +6,25 @@ import jwt
 
 ISSUER = 'wellq-local-mvp'
 AUDIENCE = 'wellq-demo-api'
+# Roles y permisos según docs/CONTRATO_API_PACIENTES_EXAMENES.md (sección 1).
+# operator/admin no tienen permisos de lectura de exámenes por las rutas existentes.
 PERMISSIONS = {
     'patient': frozenset({'exam:read', 'exam:create', 'exam:confirm'}),
-    'clinician': frozenset({'exam:read', 'exam:validate', 'score:read'}),
+    'clinician': frozenset({
+        'exam:read', 'exam:validate', 'score:read',
+        'exam:create_internal',          # examen kinesiológico propio
+        'exam:create_external_assigned',  # carga examen externo de paciente asignado
+        'patient:read_assigned',
+    }),
+    'operator': frozenset({
+        'exam:create_external',  # carga examen externo + indica centro de origen
+        'patient:read',
+    }),
+    'admin': frozenset({
+        'patient:create', 'patient:read', 'patient:search',
+        'care_team:assign', 'care_team:read',
+        'user:manage',
+    }),
 }
 
 

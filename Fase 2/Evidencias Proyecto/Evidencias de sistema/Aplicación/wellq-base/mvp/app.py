@@ -103,8 +103,15 @@ def create_app(settings=None):
         role = user['roles'][0]
         if user['subject']['kind'] != role:
             fail('PERMISSION_DENIED', 403)
-        ids = {user['subject']['id']} if role == 'patient' else {r['patient_id'] for r in db.care_team_links.find({
-            'client_id': user['client_id'], 'clinician_id': user['subject']['id'], 'state': 'active'})}
+        if role == 'patient':
+            ids = {user['subject']['id']}
+        elif role == 'clinician':
+            ids = {r['patient_id'] for r in db.care_team_links.find({
+                'client_id': user['client_id'], 'clinician_id': user['subject']['id'], 'state': 'active'})}
+        else:
+            # admin/operator: sin alcance de pacientes en las rutas existentes de exámenes;
+            # las rutas /api/v1/patients y /api/v1/care-team-links consultan por client_id.
+            ids = set()
         return Context(user['_id'], user['client_id'], role, frozenset(ids),
                        PERMISSIONS[role], frozenset(tenant['features']), request.client.host)
 
