@@ -19,7 +19,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, now_string
-from .models import ActionInput, CreateExam, Login, DemoProfile, DocumentReview
+from .models import ActionInput, CreateExam, CreatePatient, Login, DemoProfile, DocumentReview
 from .security import PERMISSIONS, check_password, subject_from_token, token_for
 from .settings import Settings
 from .documents import MAX_FILE_BYTES, validate_document
@@ -295,6 +295,53 @@ def create_app(settings=None):
                 return previous
             fail('REVISION_CONFLICT', 409)
         return result
+
+    # --- Contrato de pacientes y asignación (docs/CONTRATO_API_PACIENTES_EXAMENES.md) ---
+    # client_id sale SIEMPRE del usuario del JWT (ctx.client_id); nunca de query, header o body.
+    def staff_access(request, user, *permissions):
+        """Como access(), pero basta con tener uno de los permisos indicados."""
+        ctx = context_for(request.app.state.db, user, request)
+        if not ctx.permissions & set(permissions):
+            fail('PERMISSION_DENIED', 403)
+        if 'clinical_tests' not in ctx.features:
+            fail('FEATURE_NOT_INCLUDED', 403)
+        return ctx
+
+    def staff_event(db, ctx, action, target_id, result='success'):
+        # Auditoría de cinco dimensiones: quién, qué, cuándo, desde dónde, resultado.
+        db.security_events.insert_one({'client_id': ctx.client_id, 'actor_id': ctx.actor_id,
+            'action': action, 'occurred_at': now_string(), 'origin': ctx.origin,
+            'result': result, 'target_id': target_id})
+
+    def linked_clinicians(db, client_id, patient_id):
+        return sorted(r['clinician_id'] for r in db.care_team_links.find(
+            {'client_id': client_id, 'patient_id': patient_id, 'state': 'active'}, {'clinician_id': 1}))
+
+    def public_patient(db, p):
+        return {'patient_id': p['patient_id'], 'first_name': p['first_name'], 'last_name': p['last_name'],
+                'document_id': p.get('ids', {}).get('document_id'), 'birth_date': p.get('birth_date'),
+                'contact_email': p.get('contact', {}).get('email') or None, 'state': p.get('state', 'active'),
+                'linked_clinician_ids': linked_clinicians(db, p['client_id'], p['patient_id'])}
+
+    @app.post('/api/v1/patients', status_code=201)
+    def create_patient(body: CreatePatient, request: Request, user=Depends(current_user)):
+        ctx = staff_access(request, user, 'patient:create')
+        db, timestamp = request.app.state.db, now_string()
+        patient = {'_id': uuid4().hex, 'client_id': ctx.client_id, 'patient_id': body.patient_id,
+                   'first_name': body.first_name, 'last_name': body.last_name,
+                   'contact': {'email': body.contact_email or '', 'phone': ''},
+                   'ids': {'document_id': body.document_id} if body.document_id else {},
+                   'birth_date': body.birth_date.isoformat() if body.birth_date else None,
+                   'metadata': {'source': 'admin_api', 'created_by': ctx.actor_id},
+                   'state': 'active', 'status': 'active', 'created_at': timestamp, 'updated_at': timestamp}
+        try:
+            # Índice único existente (client_id, patient_id): el mismo id lógico en otro tenant no choca.
+            db.patients.insert_one(patient)
+        except DuplicateKeyError:
+            staff_event(db, ctx, 'create_patient', body.patient_id, 'conflict')
+            fail('PATIENT_ALREADY_EXISTS', 409)
+        staff_event(db, ctx, 'create_patient', body.patient_id)
+        return public_patient(db, patient)
 
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):

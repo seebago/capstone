@@ -58,3 +58,60 @@ def test_new_roles_cannot_use_existing_exam_routes(setup):
         assert client.get('/api/patients', headers=headers[role]).status_code == 403
         assert client.get('/api/v1/exam-documents', headers=headers[role]).status_code == 403
         assert client.get('/api/v1/clinical-tests', headers=headers[role]).status_code == 403
+
+
+# --- 2. Alta de paciente ---------------------------------------------------------
+
+def new_patient(setup, role='admin.alpha', **changes):
+    client, _, headers = setup
+    body = {'patient_id': 'pac_' + uuid4().hex[:10], 'first_name': 'Paciente', 'last_name': 'Ficticio',
+            'document_id': '11.111.111-1', 'birth_date': '1990-05-14',
+            'contact_email': 'ficticio@wellq.test', **changes}
+    return client.post('/api/v1/patients', json=body, headers=headers[role])
+
+
+def test_admin_creates_patient_in_own_tenant(setup):
+    _, db, _ = setup
+    response = new_patient(setup)
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data['linked_clinician_ids'] == [] and data['birth_date'] == '1990-05-14'
+    stored = db.patients.find_one({'patient_id': data['patient_id']})
+    assert stored['client_id'] == 'demo_alpha'
+    assert db.security_events.find_one({'action': 'create_patient', 'target_id': data['patient_id'],
+                                        'actor_id': 'user_admin_alpha', 'result': 'success'})
+
+
+def test_create_patient_rejects_tenant_in_body_and_bad_input(setup):
+    assert new_patient(setup, client_id='demo_beta').status_code == 422
+    assert new_patient(setup, patient_id='con espacios').status_code == 422
+    assert new_patient(setup, birth_date='2999-01-01').status_code == 422
+    assert new_patient(setup, contact_email='no-es-correo').status_code == 422
+
+
+def test_only_admin_creates_patients(setup):
+    for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
+        response = new_patient(setup, role=role)
+        assert response.status_code == 403 and response.json()['detail'] == 'PERMISSION_DENIED', role
+
+
+def test_duplicate_patient_in_same_tenant_is_409(setup):
+    pid = 'pac_dup_' + uuid4().hex[:6]
+    assert new_patient(setup, patient_id=pid).status_code == 201
+    again = new_patient(setup, patient_id=pid)
+    assert again.status_code == 409 and again.json()['detail'] == 'PATIENT_ALREADY_EXISTS'
+
+
+def test_same_logical_patient_id_in_two_tenants_does_not_collide(setup):
+    """Prueba prioritaria 5: el índice único es compuesto por client_id."""
+    _, db, _ = setup
+    pid = 'pac_shared_' + uuid4().hex[:6]
+    assert new_patient(setup, role='admin.alpha', patient_id=pid).status_code == 201
+    assert new_patient(setup, role='admin.beta', patient_id=pid).status_code == 201
+    assert sorted(p['client_id'] for p in db.patients.find({'patient_id': pid})) == ['demo_alpha', 'demo_beta']
+
+
+def test_admin_created_patient_does_not_break_existing_clinician_route(setup):
+    client, _, headers = setup
+    assert new_patient(setup).status_code == 201
+    assert client.get('/api/patients', headers=headers['clinician.alpha']).status_code == 200

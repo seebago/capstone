@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -73,3 +74,30 @@ class DocumentReview(StrictModel):
     action: Literal['confirm', 'validate', 'error']
     expected_revision: int = Field(strict=True, ge=1)
     reason: str = Field(default='', max_length=240)
+
+
+# --- Contrato de pacientes / asignación (docs/CONTRATO_API_PACIENTES_EXAMENES.md) ---
+# Los identificadores lógicos no admiten espacios ni caracteres especiales: se usan
+# en rutas y en índices únicos compuestos con client_id.
+IDENTIFIER = r'^[A-Za-z0-9_-]{1,80}$'
+
+
+class CreatePatient(StrictModel):
+    """Alta de paciente. client_id NO es un campo: sale del JWT del admin.
+
+    Nombres como first_name/last_name (modelo de datos vigente de patients), no
+    full_name: así la ruta existente GET /api/patients sigue funcionando.
+    """
+    patient_id: str = Field(pattern=IDENTIFIER)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    document_id: str | None = Field(default=None, min_length=3, max_length=30)
+    birth_date: date | None = None
+    contact_email: str | None = Field(default=None, max_length=150,
+                                      pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+    @model_validator(mode='after')
+    def birth_date_not_in_future(self):
+        if self.birth_date and self.birth_date > date.today():
+            raise ValueError('birth_date cannot be in the future')
+        return self
