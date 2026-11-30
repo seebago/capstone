@@ -150,3 +150,41 @@ def test_search_rejects_tenant_param_and_regex_injection(setup):
 def test_clinician_and_patient_cannot_use_admin_search(setup):
     for role in ['clinician.alpha', 'patient.alpha']:
         assert search(setup, role).status_code == 403, role
+
+
+# --- 4. Ficha de paciente con 404 unificado ----------------------------------------
+
+def read(setup, role, patient_id):
+    client, _, headers = setup
+    return client.get('/api/v1/patients/' + patient_id, headers=headers[role])
+
+
+def test_admin_and_operator_read_any_patient_of_their_tenant(setup):
+    pid = new_patient(setup).json()['patient_id']
+    for role in ['admin.alpha', 'operator.alpha']:
+        response = read(setup, role, pid)
+        assert response.status_code == 200 and response.json()['patient_id'] == pid, role
+
+
+def test_cross_tenant_read_is_404_not_403(setup):
+    """Prueba prioritaria 1 (lectura): otro tenant recibe 404, no 403."""
+    pid = new_patient(setup, role='admin.beta').json()['patient_id']
+    for role in ['admin.alpha', 'operator.alpha', 'clinician.alpha']:
+        response = read(setup, role, pid)
+        assert response.status_code == 404 and response.json()['detail'] == 'PATIENT_NOT_FOUND', role
+    # El clínico beta tampoco lo ve todavía: existe en su tenant pero sin vínculo.
+    assert read(setup, 'clinician.beta', pid).json()['detail'] == 'PATIENT_NOT_FOUND'
+
+
+def test_unlinked_patient_is_404_for_clinician_same_as_missing(setup):
+    """Prueba prioritaria 2: sin vínculo -> mismo 404 que si no existiera."""
+    unlinked = read(setup, 'clinician.alpha', 'patient_alpha_unlinked')
+    missing = read(setup, 'clinician.alpha', 'no_existe_' + uuid4().hex[:6])
+    assert unlinked.status_code == missing.status_code == 404
+    assert unlinked.json() == missing.json() == {'detail': 'PATIENT_NOT_FOUND'}
+    # Con vínculo sembrado sí lo ve.
+    assert read(setup, 'clinician.alpha', 'patient_alpha').status_code == 200
+
+
+def test_patient_role_cannot_read_patient_records(setup):
+    assert read(setup, 'patient.alpha', 'patient_alpha').status_code == 403

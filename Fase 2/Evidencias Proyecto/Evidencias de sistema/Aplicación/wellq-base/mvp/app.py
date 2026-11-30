@@ -363,6 +363,28 @@ def create_app(settings=None):
                              'linked_clinician_ids': linked_clinicians(db, ctx.client_id, p['patient_id'])}
                             for p in found]}
 
+    def visible_patient(db, ctx, patient_id, subject_id):
+        """Paciente del tenant del token que este rol puede ver, o 404 PATIENT_NOT_FOUND.
+
+        Mismo 404 si no existe, si es de otro client_id o si el clínico no tiene
+        vínculo activo: no se revela la existencia del paciente.
+        """
+        patient = db.patients.find_one({'client_id': ctx.client_id, 'patient_id': patient_id})
+        if patient and 'patient:read' not in ctx.permissions:
+            # Clínico (patient:read_assigned): solo con vínculo activo en care_team_links.
+            linked = db.care_team_links.find_one({'client_id': ctx.client_id, 'patient_id': patient_id,
+                'clinician_id': subject_id, 'state': 'active'})
+            patient = patient if linked else None
+        if not patient:
+            fail('PATIENT_NOT_FOUND', 404)
+        return patient
+
+    @app.get('/api/v1/patients/{patient_id}')
+    def read_patient(patient_id: str, request: Request, user=Depends(current_user)):
+        ctx = staff_access(request, user, 'patient:read', 'patient:read_assigned')
+        db = request.app.state.db
+        return public_patient(db, visible_patient(db, ctx, patient_id, user['subject']['id']))
+
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):
         access(request, user, 'exam:read')
