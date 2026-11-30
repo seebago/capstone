@@ -8,9 +8,10 @@ from time import monotonic
 from uuid import uuid4
 import json
 import mimetypes
+import re
 mimetypes.add_type("text/javascript", ".mjs")
 import jwt
-from fastapi import FastAPI, Depends, Header, HTTPException, Request
+from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -342,6 +343,25 @@ def create_app(settings=None):
             fail('PATIENT_ALREADY_EXISTS', 409)
         staff_event(db, ctx, 'create_patient', body.patient_id)
         return public_patient(db, patient)
+
+    @app.get('/api/v1/patients')
+    def search_patients(request: Request, user=Depends(current_user),
+                        query: str = Query(default='', max_length=80)):
+        # Distinta de GET /api/patients (clínico, filtrada por vínculo), que no se modifica.
+        ctx = staff_access(request, user, 'patient:search', 'patient:read')
+        if set(request.query_params) - {'query'}:
+            fail('INVALID_INPUT', 422)  # p. ej. ?client_id=: el tenant nunca viene del cliente
+        db = request.app.state.db
+        filters = [{'client_id': ctx.client_id}]
+        for word in query.split():
+            pattern = {'$regex': re.escape(word), '$options': 'i'}
+            filters.append({'$or': [{'first_name': pattern}, {'last_name': pattern},
+                                    {'ids.document_id': pattern}, {'patient_id': pattern}]})
+        found = db.patients.find({'$and': filters}).sort([('last_name', 1), ('first_name', 1)]).limit(50)
+        return {'results': [{'patient_id': p['patient_id'], 'first_name': p['first_name'],
+                             'last_name': p['last_name'],
+                             'linked_clinician_ids': linked_clinicians(db, ctx.client_id, p['patient_id'])}
+                            for p in found]}
 
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):

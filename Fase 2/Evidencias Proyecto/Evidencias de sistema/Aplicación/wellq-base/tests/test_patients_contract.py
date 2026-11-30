@@ -115,3 +115,38 @@ def test_admin_created_patient_does_not_break_existing_clinician_route(setup):
     client, _, headers = setup
     assert new_patient(setup).status_code == 201
     assert client.get('/api/patients', headers=headers['clinician.alpha']).status_code == 200
+
+
+# --- 3. Búsqueda de pacientes (admin/operador) -------------------------------------
+
+def search(setup, role, params=None):
+    client, _, headers = setup
+    return client.get('/api/v1/patients', params=params or {}, headers=headers[role])
+
+
+def test_admin_and_operator_search_by_name_and_document(setup):
+    tag = uuid4().hex[:8]
+    created = new_patient(setup, first_name='Josefa', last_name='Buscable' + tag, document_id='22.333.444-' + tag[:1]).json()
+    for role in ['admin.alpha', 'operator.alpha']:
+        by_name = search(setup, role, {'query': 'josefa buscable' + tag}).json()['results']
+        assert [r['patient_id'] for r in by_name] == [created['patient_id']], role
+        by_document = search(setup, role, {'query': '22.333.444-' + tag[:1]}).json()['results']
+        assert created['patient_id'] in [r['patient_id'] for r in by_document], role
+
+
+def test_search_is_scoped_to_token_tenant(setup):
+    tag = uuid4().hex[:8]
+    new_patient(setup, role='admin.beta', last_name='SoloBeta' + tag)
+    assert search(setup, 'admin.alpha', {'query': 'SoloBeta' + tag}).json()['results'] == []
+    assert len(search(setup, 'admin.beta', {'query': 'SoloBeta' + tag}).json()['results']) == 1
+
+
+def test_search_rejects_tenant_param_and_regex_injection(setup):
+    assert search(setup, 'admin.alpha', {'query': 'x', 'client_id': 'demo_beta'}).status_code == 422
+    # Un patrón regex se busca literalmente, no como expresión: no devuelve "todo".
+    assert search(setup, 'admin.alpha', {'query': '.*'}).json()['results'] == []
+
+
+def test_clinician_and_patient_cannot_use_admin_search(setup):
+    for role in ['clinician.alpha', 'patient.alpha']:
+        assert search(setup, role).status_code == 403, role
