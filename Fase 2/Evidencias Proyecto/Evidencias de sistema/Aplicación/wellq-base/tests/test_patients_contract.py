@@ -372,3 +372,62 @@ def test_staff_upload_idempotency(setup):
     assert a.status_code == 201 and a.json()['document_id'] == b.json()['document_id']
     c = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro B', key=key)
     assert c.status_code == 409 and c.json()['detail'] == 'IDEMPOTENCY_CONFLICT'
+
+
+# --- 8. video/mp4 en validate_document --------------------------------------------------
+
+from mvp.documents import validate_document  # noqa: E402
+
+
+def box(kind, payload=b''):
+    return (8 + len(payload)).to_bytes(4, 'big') + kind + payload
+
+
+def mp4(brand=b'isom', with_moov=True):
+    ftyp = box(b'ftyp', brand + (0x200).to_bytes(4, 'big') + b'isommp41')
+    return ftyp + (box(b'moov', box(b'mvhd', bytes(20))) if with_moov else b'') + box(b'mdat', bytes(64))
+
+
+def test_validate_document_accepts_minimal_mp4():
+    assert validate_document('clip.mp4', 'video/mp4', mp4()) == ('clip.mp4', 'video/mp4')
+
+
+def test_validate_document_rejects_fake_or_malformed_mp4():
+    bad = {
+        'html disfrazado': b'<html><script>x</script></html>',
+        'quicktime': mp4(brand=b'qt  '),
+        'sin moov': mp4(with_moov=False),
+        'caja truncada': mp4()[:-10],
+        'tamaño menor a 8': mp4() + (4).to_bytes(4, 'big') + b'free',
+    }
+    for label, data in bad.items():
+        try:
+            validate_document('clip.mp4', 'video/mp4', data)
+        except ValueError as error:
+            assert str(error) == 'INVALID_DOCUMENT', label
+        else:
+            raise AssertionError('debió rechazar: ' + label)
+    # Tipo declarado distinto a la extensión sigue rechazado como antes.
+    try:
+        validate_document('clip.mp4', 'application/pdf', mp4())
+    except ValueError as error:
+        assert str(error) == 'UNSUPPORTED_FILE_TYPE'
+
+
+def test_operator_uploads_external_video(setup):
+    response = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro Imagen',
+                            data=mp4(), name='marcha.mp4', media='video/mp4')
+    assert response.status_code == 201, response.text
+    assert response.json()['content_type'] == 'video/mp4'
+
+
+def test_patient_route_also_accepts_mp4_and_range_review_reports_unsupported(setup):
+    """Efecto lateral explícito: validate_document es compartido con la carga del paciente."""
+    client, _, headers = setup
+    uploaded = client.post('/api/v1/exam-documents', content=mp4(),
+                           headers={**headers['patient.alpha'], 'Content-Type': 'video/mp4',
+                                    'X-File-Name': 'video.mp4', 'Idempotency-Key': uuid4().hex})
+    assert uploaded.status_code == 201, uploaded.text
+    review = client.post(f"/api/v1/exam-documents/{uploaded.json()['document_id']}/range-review",
+                         headers=headers['clinician.alpha'])
+    assert review.status_code == 200 and review.json()['outcome'] == 'unsupported'
