@@ -20,7 +20,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, now_string
-from .models import ActionInput, CreateExam, CreatePatient, Login, DemoProfile, DocumentReview
+from .models import ActionInput, CreateCareTeamLink, CreateExam, CreatePatient, Login, DemoProfile, DocumentReview
 from .security import PERMISSIONS, check_password, subject_from_token, token_for
 from .settings import Settings
 from .documents import MAX_FILE_BYTES, validate_document
@@ -384,6 +384,35 @@ def create_app(settings=None):
         ctx = staff_access(request, user, 'patient:read', 'patient:read_assigned')
         db = request.app.state.db
         return public_patient(db, visible_patient(db, ctx, patient_id, user['subject']['id']))
+
+    def public_link(link):
+        return {'link_id': link.get('link_id', link['_id']), 'patient_id': link['patient_id'],
+                'clinician_id': link['clinician_id'], 'clinic_id': link.get('clinic_id'),
+                'state': link.get('state', 'active'), 'created_at': link.get('created_at')}
+
+    @app.post('/api/v1/care-team-links', status_code=201)
+    def create_link(body: CreateCareTeamLink, request: Request, user=Depends(current_user)):
+        ctx = staff_access(request, user, 'care_team:assign')
+        db = request.app.state.db
+        if not db.patients.find_one({'client_id': ctx.client_id, 'patient_id': body.patient_id, 'state': 'active'}):
+            fail('PATIENT_NOT_FOUND', 404)
+        clinician = db.clinicians.find_one({'client_id': ctx.client_id, 'clinician_id': body.clinician_id,
+                                            'state': 'active'})
+        if not clinician:
+            fail('CLINICIAN_NOT_FOUND', 404)
+        identifier, timestamp = uuid4().hex, now_string()
+        link = {'_id': identifier, 'link_id': identifier, 'client_id': ctx.client_id,
+                'clinic_id': clinician.get('clinic_id'), 'clinician_id': body.clinician_id,
+                'patient_id': body.patient_id, 'state': 'active', 'created_by': ctx.actor_id,
+                'created_at': timestamp, 'updated_at': timestamp}
+        try:
+            # Índice único existente (client_id, clinician_id, patient_id).
+            db.care_team_links.insert_one(link)
+        except DuplicateKeyError:
+            staff_event(db, ctx, 'assign_care_team', body.patient_id, 'conflict')
+            fail('LINK_ALREADY_EXISTS', 409)
+        staff_event(db, ctx, 'assign_care_team', identifier)
+        return public_link(link)
 
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):

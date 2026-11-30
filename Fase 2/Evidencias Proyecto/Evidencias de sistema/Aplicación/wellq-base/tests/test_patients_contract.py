@@ -188,3 +188,65 @@ def test_unlinked_patient_is_404_for_clinician_same_as_missing(setup):
 
 def test_patient_role_cannot_read_patient_records(setup):
     assert read(setup, 'patient.alpha', 'patient_alpha').status_code == 403
+
+
+# --- 5. Asignación paciente-clínico (cierra ST-027) --------------------------------
+
+def link(setup, patient_id, clinician_id='clinician_alpha', role='admin.alpha'):
+    client, _, headers = setup
+    return client.post('/api/v1/care-team-links', json={'patient_id': patient_id, 'clinician_id': clinician_id},
+                       headers=headers[role])
+
+
+def test_end_to_end_admin_creates_patient_links_and_clinician_sees_it(setup):
+    """Prueba prioritaria 4: admin crea paciente -> crea vínculo -> recién ahí el clínico lo ve."""
+    client, db, headers = setup
+    pid = new_patient(setup, first_name='Flujo', last_name='Completo').json()['patient_id']
+    assert read(setup, 'clinician.alpha', pid).status_code == 404
+    old_route = [p['patient_id'] for p in client.get('/api/patients', headers=headers['clinician.alpha']).json()]
+    assert pid not in old_route
+
+    created = link(setup, pid)
+    assert created.status_code == 201, created.text
+    assert created.json()['clinic_id'] == 'clinic_alpha' and created.json()['state'] == 'active'
+    assert db.security_events.find_one({'action': 'assign_care_team', 'target_id': created.json()['link_id']})
+
+    assert read(setup, 'clinician.alpha', pid).json()['linked_clinician_ids'] == ['clinician_alpha']
+    old_route = [p['patient_id'] for p in client.get('/api/patients', headers=headers['clinician.alpha']).json()]
+    assert pid in old_route  # la ruta existente del clínico también lo refleja
+    # El clínico de otro tenant sigue sin verlo.
+    assert read(setup, 'clinician.beta', pid).status_code == 404
+
+
+def test_duplicate_link_is_409(setup):
+    pid = new_patient(setup).json()['patient_id']
+    assert link(setup, pid).status_code == 201
+    again = link(setup, pid)
+    assert again.status_code == 409 and again.json()['detail'] == 'LINK_ALREADY_EXISTS'
+
+
+def test_link_requires_patient_and_clinician_in_admin_tenant(setup):
+    alpha_patient = new_patient(setup).json()['patient_id']
+    beta_patient = new_patient(setup, role='admin.beta').json()['patient_id']
+    assert link(setup, beta_patient).json()['detail'] == 'PATIENT_NOT_FOUND'
+    assert link(setup, alpha_patient, clinician_id='clinician_beta').json()['detail'] == 'CLINICIAN_NOT_FOUND'
+    assert link(setup, alpha_patient, clinician_id='no_existe').status_code == 404
+
+
+def test_only_admin_assigns_and_tenant_cannot_be_injected(setup):
+    pid = new_patient(setup).json()['patient_id']
+    for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
+        assert link(setup, pid, role=role).status_code == 403, role
+    client, _, headers = setup
+    forged = client.post('/api/v1/care-team-links', headers=headers['admin.alpha'],
+                         json={'patient_id': pid, 'clinician_id': 'clinician_alpha', 'client_id': 'demo_beta'})
+    assert forged.status_code == 422
+
+
+def test_same_logical_link_in_two_tenants_does_not_collide(setup):
+    """Prueba prioritaria 5 en care_team_links: mismo par lógico, tenants distintos."""
+    pid = 'pac_link_' + uuid4().hex[:6]
+    assert new_patient(setup, role='admin.alpha', patient_id=pid).status_code == 201
+    assert new_patient(setup, role='admin.beta', patient_id=pid).status_code == 201
+    assert link(setup, pid, 'clinician_alpha', 'admin.alpha').status_code == 201
+    assert link(setup, pid, 'clinician_beta', 'admin.beta').status_code == 201

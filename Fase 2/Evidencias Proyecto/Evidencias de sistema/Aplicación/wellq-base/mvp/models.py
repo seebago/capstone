@@ -101,3 +101,9 @@ class CreatePatient(StrictModel):
         if self.birth_date and self.birth_date > date.today():
             raise ValueError('birth_date cannot be in the future')
         return self
+
+
+class CreateCareTeamLink(StrictModel):
+    """Asignación paciente-clínico (cierra ST-027). Ambos deben existir en el client_id del token."""
+    patient_id: str = Field(pattern=IDENTIFIER)
+    clinician_id: str = Field(pattern=IDENTIFIER)
