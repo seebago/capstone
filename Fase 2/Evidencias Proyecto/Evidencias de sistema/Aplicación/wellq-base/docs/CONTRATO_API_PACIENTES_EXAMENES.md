@@ -6,8 +6,19 @@ acordado con Sebastián para la entrega del 9 de diciembre. No reemplaza nada
 existente en `mvp/app.py`; son rutas nuevas sobre el mismo patrón (Pydantic
 `StrictModel`, JWT con `sub`, permisos por rol en `PERMISSIONS`).
 
-Estado: **propuesta para revisión del equipo**, no implementado todavía.
-Mientras no se ratifique, ningún campo aquí debe darse por cerrado.
+Estado: **implementado en la rama `feature/patients-care-team-contract-2026-11-30`
+(30-11-2026), pendiente de ratificación del equipo.** Mientras no se ratifique,
+ningún campo aquí debe darse por cerrado.
+
+Decisiones tomadas por Vicente al implementar (30-11), donde la propuesta
+original no calzaba con el código existente:
+- **Nombres:** `first_name` + `last_name` en vez de `full_name`, como el modelo
+  vigente de `patients`; un paciente sin `first_name` rompía `GET /api/patients`.
+- **Códigos de error:** se mantiene el estilo vigente en MAYÚSCULAS. Los 401, 403
+  y 422 vienen de helpers compartidos y el frontend ya los traduce. Ver sección 5.
+- **Carga de exámenes por personal:** ruta nueva por paciente con cuerpo binario
+  y metadatos en headers. La carga del paciente no cambia. Ver sección 4.
+- **video/mp4:** validación estructural mínima nueva en `validate_document`.
 
 ## 1. Roles nuevos y permisos
 
@@ -48,17 +59,21 @@ Request:
 ```json
 {
   "patient_id": "pac_demo_003",
-  "full_name": "Nombre Apellido",
+  "first_name": "Nombre",
+  "last_name": "Apellido",
   "document_id": "12.345.678-9",
   "birth_date": "1990-05-14",
   "contact_email": "paciente@example.com"
 }
 ```
+Obligatorios: `patient_id` (`[A-Za-z0-9_-]{1,80}`), `first_name` y `last_name`.
+Opcionales: `document_id`, `birth_date` (no futura) y `contact_email`. Cualquier
+campo extra, incluido `client_id`, se rechaza con 422.
 
 Respuestas:
 - `201` — paciente creado, devuelve el documento con `client_id` inyectado del token.
-- `409 patient_already_exists` — si `(client_id, patient_id)` ya existe (índice único actual).
-- `403 forbidden` — rol sin `patient:create`.
+- `409 PATIENT_ALREADY_EXISTS` — si `(client_id, patient_id)` ya existe (índice único actual).
+- `403 PERMISSION_DENIED` — rol sin `patient:create`.
 - `422` — validación Pydantic (igual que el resto de la API).
 
 ### `GET /api/v1/patients?query=<texto>` — búsqueda
@@ -71,14 +86,14 @@ Respuesta `200`:
 ```json
 {
   "results": [
-    {"patient_id": "pac_demo_003", "full_name": "Nombre Apellido", "linked_clinician_ids": ["cli_demo_001"]}
+    {"patient_id": "pac_demo_003", "first_name": "Nombre", "last_name": "Apellido", "linked_clinician_ids": ["cli_demo_001"]}
   ]
 }
 ```
 
 ### `GET /api/v1/patients/{patient_id}` — ficha
 Permiso: `patient:read` (admin/operador), o `patient:read_assigned` (clínico, solo si existe `care_team_links` para ese par).
-- `404 patient_not_found` si no existe en el `client_id` del token, **o si el clínico no tiene vínculo** (mismo código para ambos casos — no se revela si el paciente existe en otra clínica o si solo falta el vínculo, para no filtrar información entre tenants).
+- `404 PATIENT_NOT_FOUND` si no existe en el `client_id` del token, **o si el clínico no tiene vínculo** (mismo código para ambos casos — no se revela si el paciente existe en otra clínica o si solo falta el vínculo, para no filtrar información entre tenants).
 
 ## 3. Asignación paciente-clínico (`care_team_links`) — cierra ST-027
 
@@ -90,9 +105,9 @@ Request:
 {"patient_id": "pac_demo_003", "clinician_id": "cli_demo_001"}
 ```
 - `201` — vínculo creado (mismo índice único ya existente `client_id+clinician_id+patient_id`).
-- `409 link_already_exists`.
-- `404 patient_not_found` / `404 clinician_not_found` si cualquiera de los dos no existe en el `client_id` del admin.
-- `403 forbidden` — rol sin `care_team:assign`.
+- `409 LINK_ALREADY_EXISTS`.
+- `404 PATIENT_NOT_FOUND` / `404 CLINICIAN_NOT_FOUND` si cualquiera de los dos no existe en el `client_id` del admin.
+- `403 PERMISSION_DENIED` — rol sin `care_team:assign`.
 
 ### `GET /api/v1/care-team-links?patient_id=...` o `?clinician_id=...`
 Permiso: `care_team:read` (admin).
@@ -128,10 +143,25 @@ Permisos por caso de uso (regla de negocio pedida por Sebastián):
   `care_team_links`, o `external` si él mismo lo sube.
 - **Operador autorizado** solo crea `external`, con `origin_center` obligatorio,
   para **cualquier paciente del `client_id`** (no necesita vínculo — es su rol).
-- Un operador que intenta marcar `origin='internal'` → `403 forbidden` explícito,
+- Un operador que intenta marcar `origin='internal'` → `403 ORIGIN_NOT_ALLOWED` explícito,
   distinto del 422 genérico, para que el frontend pueda mostrar el mensaje correcto.
 
-Adjuntos — tipos permitidos (hoy `mvp/documents.py` probablemente solo valida PDF/imagen, confirmar antes de implementar):
+**Transporte implementado:** `POST /api/v1/patients/{patient_id}/exam-documents`.
+- **Cuerpo:** binario, igual que la carga del paciente.
+- **Headers:**
+  - `Content-Type`: `application/pdf`, `image/png`, `image/jpeg` o `video/mp4`. Define `file_kind`.
+  - `X-File-Name`.
+  - `X-Exam-Origin`: `internal` o `external`.
+  - `X-Origin-Center`: percent-encoded, para admitir tildes.
+  - `Idempotency-Key`.
+- **Rechazos:** query params y headers de tenant o paciente dan 422.
+- **Ruta del paciente:** `POST /api/v1/exam-documents` no cambia.
+- **Respuesta:** la de `exam_documents` más `origin`, `origin_center` y `created_by_role`.
+
+Adjuntos — tipos permitidos. Confirmado el 30-11: `validate_document()` solo
+aceptaba PDF, PNG y JPEG. Se agregó `video/mp4` con una validación estructural
+mínima: cajas ISO BMFF acotadas, `ftyp` con marca MP4 y `moov` presente; no
+decodifica el video. Sigue el límite de 4 MB.
 - `application/pdf`
 - `image/png`, `image/jpeg`
 - `video/mp4`
@@ -144,11 +174,12 @@ solo se amplía la lista blanca.
 
 | Código HTTP | `detail` | Cuándo |
 |---|---|---|
-| 401 | `invalid_token` / sin header | Token ausente, expirado o inválido |
-| 403 | `forbidden` | Rol válido pero sin el permiso específico de la acción |
-| 404 | `patient_not_found`, `clinician_not_found`, `link_not_found` | No existe en el `client_id` del token, **o existe pero sin vínculo/permiso** (mismo código, no se diferencia para no filtrar info entre tenants) |
-| 409 | `*_already_exists` | Choque con índice único compuesto por `client_id` |
-| 422 | validación Pydantic estándar | Payload mal formado |
+| 401 | `LOGIN_REQUIRED` / `INVALID_SESSION` | Token ausente, expirado o inválido |
+| 403 | `PERMISSION_DENIED` | Rol válido pero sin el permiso específico de la acción |
+| 403 | `ORIGIN_NOT_ALLOWED` | Rol sin permiso para el `origin` pedido (p. ej. operador con `internal`) |
+| 404 | `PATIENT_NOT_FOUND`, `CLINICIAN_NOT_FOUND` | No existe en el `client_id` del token, **o existe pero sin vínculo/permiso** (mismo código, no se diferencia para no filtrar info entre tenants) |
+| 409 | `PATIENT_ALREADY_EXISTS`, `LINK_ALREADY_EXISTS`, `IDEMPOTENCY_CONFLICT` | Choque con índice único compuesto por `client_id` |
+| 422 | `INVALID_INPUT` (o el código de `validate_document`) | Payload mal formado |
 
 ## 6. Pruebas prioritarias (pedidas explícitamente por Sebastián)
 
