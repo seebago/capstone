@@ -512,3 +512,53 @@ def test_xray_must_be_an_image_and_type_is_closed(setup):
     # Sin header: tipo genérico, como antes.
     default = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal')
     assert default.status_code == 201 and default.json()['document_type'] == 'clinical_document'
+
+
+# --- Revisión y asignación siempre dentro de la misma clínica ---------------------------
+
+def test_admin_no_puede_vincular_paciente_y_clinico_de_clinicas_distintas(setup):
+    """El clínico asignado pertenece a la misma clínica que el paciente y el admin."""
+    _, db, _ = setup
+    alpha_patient = new_patient(setup, role='admin.alpha').json()['patient_id']
+    beta_patient = new_patient(setup, role='admin.beta').json()['patient_id']
+    cases = [('admin.alpha', alpha_patient, 'clinician_beta', 'CLINICIAN_NOT_FOUND'),  # clínico de otra clínica
+             ('admin.beta', beta_patient, 'clinician_alpha', 'CLINICIAN_NOT_FOUND'),
+             ('admin.alpha', beta_patient, 'clinician_alpha', 'PATIENT_NOT_FOUND'),     # paciente de otra clínica
+             ('admin.alpha', beta_patient, 'clinician_beta', 'PATIENT_NOT_FOUND')]      # ambos ajenos
+    for role, patient_id, clinician_id, code in cases:
+        response = link(setup, patient_id, clinician_id, role)
+        assert response.status_code == 404 and response.json()['detail'] == code, (role, patient_id, clinician_id)
+    assert db.care_team_links.count_documents({'patient_id': {'$in': [alpha_patient, beta_patient]}}) == 0
+
+
+def test_clinico_nunca_ve_examenes_de_pacientes_de_otra_clinica(setup):
+    """Aunque un vínculo erróneo en la BD apunte a un patient_id válido de otra clínica,
+    toda consulta va filtrada por el client_id del token: el clínico no ve nada ajeno."""
+    client, db, headers = setup
+    beta_doc = staff_upload(setup, 'operator.beta', 'patient_beta', 'external', 'Centro Beta',
+                            data=xray_image(), name='rx-beta.png', media='image/png',
+                            document_type='xray_image').json()
+    corrupt = {'_id': 'link_corrupto_' + uuid4().hex[:6], 'client_id': 'demo_alpha', 'clinic_id': 'clinic_alpha',
+               'clinician_id': 'clinician_alpha', 'patient_id': 'patient_beta', 'state': 'active'}
+    db.care_team_links.insert_one(corrupt)  # simula el error de datos
+    try:
+        alpha = headers['clinician.alpha']
+        listed = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=alpha).json()}
+        assert beta_doc['document_id'] not in listed
+        assert all(d['patient_id'] != 'patient_beta' for d in client.get('/api/v1/exam-documents', headers=alpha).json())
+        doc_url = '/api/v1/exam-documents/' + beta_doc['document_id']
+        assert client.get(doc_url + '/file', headers=alpha).status_code == 404
+        assert client.post(doc_url + '/range-review', headers=alpha).status_code == 404
+        assert client.patch(doc_url + '/review', headers={**alpha, 'Idempotency-Key': uuid4().hex},
+                            json={'action': 'confirm', 'expected_revision': 1, 'reason': ''}).status_code == 404
+        assert client.get('/api/v1/patients/patient_beta', headers=alpha).status_code == 404
+        assert 'patient_beta' not in [p['patient_id'] for p in client.get('/api/patients', headers=alpha).json()]
+        assert staff_upload(setup, 'clinician.alpha', 'patient_beta', 'internal').status_code == 404
+        # Control positivo: el clínico de la clínica dueña sí lo ve.
+        beta_listed = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=headers['clinician.beta']).json()}
+        assert beta_doc['document_id'] in beta_listed
+    finally:
+        db.care_team_links.delete_one({'_id': corrupt['_id']})
+    # El documento de Beta no fue modificado por los intentos.
+    stored = db.exam_documents.find_one({'document_id': beta_doc['document_id']})
+    assert stored['status'] == 'received' and stored['revision'] == 1 and 'range_review' not in stored
