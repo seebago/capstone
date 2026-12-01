@@ -190,7 +190,7 @@ def create_app(settings=None):
                 'revision': doc.get('revision', 1), 'review_reason': doc.get('review_reason', ''),
                 'updated_at': doc.get('updated_at', doc['created_at']),
                 'origin': doc.get('origin'), 'origin_center': doc.get('origin_center'),
-                'created_by_role': doc.get('created_by_role')}
+                'created_by_role': doc.get('created_by_role'), 'document_type': doc.get('document_type')}
 
     def document_scope(ctx, user):
         scope = {'client_id': ctx.client_id, 'patient_id': {'$in': list(ctx.patient_ids)}}
@@ -440,7 +440,8 @@ def create_app(settings=None):
                                       idempotency_key: str | None = Header(default=None),
                                       x_file_name: str | None = Header(default=None),
                                       x_exam_origin: str | None = Header(default=None),
-                                      x_origin_center: str | None = Header(default=None)):
+                                      x_origin_center: str | None = Header(default=None),
+                                      x_document_type: str | None = Header(default=None)):
         """Carga de examen por profesional u operador, con origen (contrato, sección 4).
 
         La carga del propio paciente sigue en POST /api/v1/exam-documents, sin cambios.
@@ -459,7 +460,8 @@ def create_app(settings=None):
             meta = CreateExamDocumentV2(
                 patient_id=patient_id, origin=x_exam_origin,
                 origin_center=unquote(x_origin_center) if x_origin_center else None,
-                file_kind=FILE_KINDS.get(request.headers.get('content-type', ''), 'unsupported'))
+                file_kind=FILE_KINDS.get(request.headers.get('content-type', ''), 'unsupported'),
+                **({'document_type': x_document_type} if x_document_type else {}))
         except ValidationError:
             fail('INVALID_INPUT', 422)
         if meta.origin == 'external' and not ctx.permissions & {'exam:create_external', 'exam:create_external_assigned'}:
@@ -497,7 +499,8 @@ def create_app(settings=None):
                     'content': content, 'status': 'received', 'revision': 1, 'updated_at': timestamp,
                     'review_reason': '', 'created_at': timestamp, 'created_by': ctx.actor_id,
                     'created_by_role': ctx.role, 'origin': meta.origin, 'origin_center': meta.origin_center,
-                    'file_kind': meta.file_kind, 'creation_key': key, 'creation_hash': digest, 'audit': [event]}
+                    'file_kind': meta.file_kind, 'document_type': meta.document_type,
+                    'creation_key': key, 'creation_hash': digest, 'audit': [event]}
         try:
             db.exam_documents.insert_one(document)
         except DuplicateKeyError:

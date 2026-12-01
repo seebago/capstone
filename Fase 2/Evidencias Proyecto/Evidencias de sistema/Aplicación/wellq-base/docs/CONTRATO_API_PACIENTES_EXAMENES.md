@@ -153,6 +153,7 @@ Permisos por caso de uso (regla de negocio pedida por Sebastián):
   - `X-File-Name`.
   - `X-Exam-Origin`: `internal` o `external`.
   - `X-Origin-Center`: percent-encoded, para admitir tildes.
+  - `X-Document-Type` (opcional): `xray_image` para radiografía, que exige PNG o JPEG, o `clinical_document`, que es el valor por defecto.
   - `Idempotency-Key`.
 - **Rechazos:** query params y headers de tenant o paciente dan 422.
 - **Ruta del paciente:** `POST /api/v1/exam-documents` no cambia.

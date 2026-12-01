@@ -289,11 +289,13 @@ from mvp.range_review import synthetic_pdf  # noqa: E402  (PDF sintético válid
 
 
 def staff_upload(setup, role, patient_id, origin, center=None, key=None, data=None,
-                 name='examen-ficticio.pdf', media='application/pdf'):
+                 name='examen-ficticio.pdf', media='application/pdf', document_type=None):
     client, _, headers = setup
     extra = {'X-Exam-Origin': origin} if origin else {}
     if center is not None:
         extra['X-Origin-Center'] = center
+    if document_type is not None:
+        extra['X-Document-Type'] = document_type
     return client.post(f'/api/v1/patients/{patient_id}/exam-documents', content=data or synthetic_pdf(),
                        headers={**headers[role], 'Content-Type': media, 'X-File-Name': name,
                                 'Idempotency-Key': key or uuid4().hex, **extra})
@@ -431,3 +433,82 @@ def test_patient_route_also_accepts_mp4_and_range_review_reports_unsupported(set
     review = client.post(f"/api/v1/exam-documents/{uploaded.json()['document_id']}/range-review",
                          headers=headers['clinician.alpha'])
     assert review.status_code == 200 and review.json()['outcome'] == 'unsupported'
+
+
+# --- Radiografías (imagen, sin valores numéricos de referencia) -------------------------
+
+def xray_image(fmt='PNG'):
+    """Imagen sintética en escala de grises que simula una radiografía (sin datos reales)."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw
+    image = Image.new('L', (256, 320), 10)
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((60, 40, 196, 280), fill=170)   # silueta torácica ficticia
+    draw.rectangle((122, 40, 134, 280), fill=230)  # "columna" ficticia
+    output = BytesIO()
+    image.save(output, format=fmt)
+    return output.getvalue()
+
+
+def test_xray_png_uploaded_with_origin_is_stored_as_xray(setup):
+    _, db, _ = setup
+    response = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro de Imagenolog%C3%ADa Ficticio',
+                            data=xray_image(), name='radiografia-torax.png', media='image/png',
+                            document_type='xray_image')
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data['document_type'] == 'xray_image' and data['content_type'] == 'image/png'
+    assert data['origin'] == 'external' and data['origin_center'] == 'Centro de Imagenología Ficticio'
+    stored = db.exam_documents.find_one({'document_id': data['document_id']})
+    assert stored['document_type'] == 'xray_image' and stored['file_kind'] == 'image'
+    assert stored['client_id'] == 'demo_alpha' and stored['clinician_ids'] == ['clinician_alpha']
+
+
+def test_xray_range_review_is_unsupported_and_changes_nothing(setup):
+    """Una radiografía no tiene valores de referencia: la lectura de rangos responde 'unsupported'."""
+    client, db, headers = setup
+    doc = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal', data=xray_image('JPEG'),
+                       name='radiografia-rodilla.jpg', media='image/jpeg', document_type='xray_image').json()
+    assert doc['document_type'] == 'xray_image'
+    review = client.post(f"/api/v1/exam-documents/{doc['document_id']}/range-review", headers=headers['clinician.alpha'])
+    assert review.status_code == 200
+    body = review.json()
+    assert body['outcome'] == 'unsupported' and body['measurements'] == [] and body['diagnosis'] is None
+    stored = db.exam_documents.find_one({'document_id': doc['document_id']})
+    assert stored['status'] == 'received' and stored['revision'] == 1  # la lectura no valida ni cambia la revisión
+    assert stored['audit'][-1]['action'] == 'document_range_review'
+
+
+def test_clinician_sees_downloads_and_reviews_xray_like_any_exam(setup):
+    client, _, headers = setup
+    original = xray_image()
+    doc = staff_upload(setup, 'operator.alpha', 'patient_alpha', 'external', 'Centro Imagen',
+                       data=original, name='radiografia.png', media='image/png', document_type='xray_image').json()
+    listed = {d['document_id']: d for d in client.get('/api/v1/exam-documents', headers=headers['clinician.alpha']).json()}
+    assert listed[doc['document_id']]['document_type'] == 'xray_image'
+    downloaded = client.get(f"/api/v1/exam-documents/{doc['document_id']}/file", headers=headers['clinician.alpha'])
+    assert downloaded.status_code == 200 and downloaded.content == original
+    assert downloaded.headers['content-type'] == 'image/png'
+    # El paciente también la ve en su bandeja.
+    mine = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=headers['patient.alpha']).json()}
+    assert doc['document_id'] in mine
+    # Flujo de revisión existente: el clínico confirma y valida la radiografía.
+    for action, revision in (('confirm', 1), ('validate', 2)):
+        result = client.patch(f"/api/v1/exam-documents/{doc['document_id']}/review", headers={
+            **headers['clinician.alpha'], 'Idempotency-Key': uuid4().hex},
+            json={'action': action, 'expected_revision': revision, 'reason': ''})
+        assert result.status_code == 200, result.text
+    assert result.json()['status'] == 'validated'
+
+
+def test_xray_must_be_an_image_and_type_is_closed(setup):
+    assert staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal',
+                        document_type='xray_image').status_code == 422  # PDF no es radiografía
+    from_video = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal', data=mp4(),
+                              name='a.mp4', media='video/mp4', document_type='xray_image')
+    assert from_video.status_code == 422
+    assert staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal',
+                        document_type='resonancia').status_code == 422
+    # Sin header: tipo genérico, como antes.
+    default = staff_upload(setup, 'clinician.alpha', 'patient_alpha', 'internal')
+    assert default.status_code == 201 and default.json()['document_type'] == 'clinical_document'

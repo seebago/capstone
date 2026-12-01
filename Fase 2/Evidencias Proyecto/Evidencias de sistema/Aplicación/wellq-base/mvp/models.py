@@ -119,6 +119,15 @@ class CreateExamDocumentV2(StrictModel):
     origin: Literal['internal', 'external']
     origin_center: str | None = Field(default=None, min_length=2, max_length=120)  # obligatorio si external
     file_kind: Literal['pdf', 'image', 'video']
+    # Tipo de examen visible en la demo. 'xray_image' = radiografía (solo imagen PNG/JPEG,
+    # sin valores numéricos de referencia). Mismo nombre de campo que CreateExam.document_type.
+    document_type: Literal['xray_image', 'clinical_document'] = 'clinical_document'
+
+    @model_validator(mode='after')
+    def xray_is_an_image(self):
+        if self.document_type == 'xray_image' and self.file_kind != 'image':
+            raise ValueError('xray_image requires a PNG or JPEG image')
+        return self
 
     @model_validator(mode='after')
     def origin_requires_center(self):
