@@ -11,7 +11,12 @@ Object.assign(copy.en,{admin:'Administration',operator:'Operator',enterAdmin:'En
  linksTitle:'Patient–clinician links',linksHint:'Only clinicians of this clinic. The clinician sees the patient as soon as the link exists.',noLinks:'No links yet.',linkState_active:'Active',
  PATIENT_NOT_FOUND:'The patient does not exist in this clinic or is not available to this profile.',CLINICIAN_NOT_FOUND:'The clinician does not exist in this clinic.',PATIENT_ALREADY_EXISTS:'A patient with that identifier already exists in this clinic.',LINK_ALREADY_EXISTS:'That patient is already assigned to that clinician.',ORIGIN_NOT_ALLOWED:'This profile cannot record exams with that origin.',CLINICIAN_REQUIRED:'Choose a clinician before assigning.'});
 
-let staffPatients=[], staffClinicians=[], staffLinks=[], staffQuery='';
+Object.assign(copy.es,{originCenter:'Centro de origen',examType:'Tipo de examen',docType_clinical_document:'Documento clínico',docType_xray_image:'Radiografía (imagen)',staffFileLimits:'PDF, PNG, JPG o MP4 · máximo 4 MB · la radiografía debe ser PNG o JPG · solo documentos ficticios.',uploadExternal:'Cargar examen externo',uploadExternalHint:'El examen queda registrado como externo, con el centro que lo emitió. Este perfil no registra exámenes internos.',chooseUploadPatient:'Busca al paciente y elige “Cargar examen”.',uploadFor:'Cargar examen',uploadedFor:'Examen cargado para',CENTER_REQUIRED:'Indica el centro de origen del examen externo.',XRAY_IMAGE_REQUIRED:'Una radiografía debe ser una imagen PNG o JPG.',PATIENT_REQUIRED:'Elige el paciente del examen.',staffUploaded:'Examen cargado. Lo verá el profesional asignado al paciente.'});
+Object.assign(copy.en,{originCenter:'Originating centre',examType:'Exam type',docType_clinical_document:'Clinical document',docType_xray_image:'X-ray (image)',staffFileLimits:'PDF, PNG, JPG or MP4 · up to 4 MB · an X-ray must be PNG or JPG · fictional documents only.',uploadExternal:'Upload external exam',uploadExternalHint:'The exam is recorded as external, with the centre that issued it. This profile does not record internal exams.',chooseUploadPatient:'Search the patient and choose “Upload exam”.',uploadFor:'Upload exam',uploadedFor:'Exam uploaded for',CENTER_REQUIRED:'Enter the originating centre of the external exam.',XRAY_IMAGE_REQUIRED:'An X-ray must be a PNG or JPG image.',PATIENT_REQUIRED:'Choose the exam patient.',staffUploaded:'Exam uploaded. The patient’s assigned clinician will see it.'});
+
+let staffPatients=[], staffClinicians=[], staffLinks=[], staffQuery='', uploadTarget=null, staffUploadKey='', recentUploads=[];
+// Lo que cada rol puede cargar desde la interfaz (el backend lo vuelve a exigir).
+const UPLOAD_ORIGIN={operator:'external'};
 const isRole=role=>me&&me.role===role;
 const clinicianName=id=>{const c=staffClinicians.find(x=>x.clinician_id===id);return c?(c.first_name+' '+c.last_name).trim():id;};
 
@@ -27,8 +32,41 @@ function renderStaff(){
  heading.textContent=t(STAFF_ROLES.includes(me.role)?'patientsHeading':'exams');
  if(!STAFF_ROLES.includes(me.role))return;
  $('admin-create').hidden=$('admin-links').hidden=!isRole('admin');
- renderPatientResults();if(isRole('admin'))renderLinks();
+ renderPatientResults();if(isRole('admin'))renderLinks();renderStaffUpload();
 }
+
+function staffRowActions(p){
+ if(!isRole('operator'))return [];
+ const b=el('button',t('uploadFor'));b.onclick=()=>{uploadTarget=p;staffUploadKey='';clearNotice();renderStaffUpload();$('su-center').focus();};
+ return [b];
+}
+
+function renderStaffUpload(){
+ const origin=UPLOAD_ORIGIN[me.role];$('staff-upload').hidden=!origin;if(!origin)return;
+ $('staff-upload-title').textContent=t(origin==='external'?'uploadExternal':'uploadInternal');
+ $('staff-upload-hint').textContent=t(origin==='external'?'uploadExternalHint':'uploadInternalHint');
+ $('su-center-field').hidden=origin!=='external';
+ $('su-patient-field').hidden=!isRole('clinician');
+ const name=$('su-patient-name');name.hidden=isRole('clinician');
+ name.textContent=uploadTarget?t('patient')+': '+uploadTarget.first_name+' '+uploadTarget.last_name+' · '+uploadTarget.patient_id:t('chooseUploadPatient');
+ const list=$('staff-uploads');list.replaceChildren();
+ for(const u of recentUploads){const row=el('article',undefined,'staff-row');row.append(el('strong',u.filename),el('span',t('docType_'+(u.document_type||'clinical_document')),'badge'),el('small',t('uploadedFor')+' '+u.patient_id+(u.origin_center?' · '+u.origin_center:'')+' · '+date(u.created_at)));list.append(row);}
+}
+
+function mediaTypeOf(file){return file.type||({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',mp4:'video/mp4'}[file.name.split('.').pop().toLowerCase()]||'application/octet-stream');}
+
+$('su-file').onchange=()=>{staffUploadKey='';clearNotice();};
+$('staff-upload-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+ const origin=UPLOAD_ORIGIN[me.role],file=$('su-file').files[0],type=$('su-type').value;
+ const patientId=isRole('clinician')?$('su-patient').value:uploadTarget&&uploadTarget.patient_id;
+ if(!patientId)throw Error('PATIENT_REQUIRED');
+ if(!file)throw Error('EMPTY_FILE');if(file.size>4*1024*1024)throw Error('FILE_TOO_LARGE');
+ const media=mediaTypeOf(file);if(type==='xray_image'&&!['image/png','image/jpeg'].includes(media))throw Error('XRAY_IMAGE_REQUIRED');
+ const headers={'Content-Type':media,'X-File-Name':encodeURIComponent(file.name),'X-Exam-Origin':origin,'X-Document-Type':type,'Idempotency-Key':staffUploadKey=staffUploadKey||crypto.randomUUID()};
+ if(origin==='external'){const center=$('su-center').value.trim();if(center.length<2)throw Error('CENTER_REQUIRED');headers['X-Origin-Center']=encodeURIComponent(center);}
+ const doc=await api('/api/v1/patients/'+encodeURIComponent(patientId)+'/exam-documents',{method:'POST',headers,body:file});
+ staffUploadKey='';$('staff-upload-form').reset();recentUploads=[doc,...recentUploads].slice(0,5);
+ if(isRole('clinician'))await refresh();else render();notify(t('staffUploaded'));});};
 
 function renderPatientResults(){
  const list=$('patient-results');list.replaceChildren();
@@ -70,7 +108,7 @@ $('patient-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
  if(typeof afterPatientCreated==='function')afterPatientCreated(created);});};
 
 // Al salir no quedan datos de pacientes del perfil anterior en pantalla.
-$('logout').addEventListener('click',()=>{staffPatients=[];staffClinicians=[];staffLinks=[];staffQuery='';$('ps-query').value='';$('patient-form').reset();$('patient-results').replaceChildren();$('links-list').replaceChildren();});
+$('logout').addEventListener('click',()=>{staffPatients=[];staffClinicians=[];staffLinks=[];staffQuery='';uploadTarget=null;staffUploadKey='';recentUploads=[];$('staff-upload-form').reset();$('staff-uploads').replaceChildren();$('ps-query').value='';$('patient-form').reset();$('patient-results').replaceChildren();$('links-list').replaceChildren();});
 $('enter-admin').onclick=e=>enterDemo('admin',e.currentTarget);
 $('enter-operator').onclick=e=>enterDemo('operator',e.currentTarget);
 
