@@ -721,3 +721,36 @@ El contrato se actualizó a lo implementado (`522f63c`), con 4 decisiones de Vic
 |---|---|---|---|---|---|
 | 2026-11-30 | Claude (vía Vicente) | Implementación del contrato de pacientes, asignación y exámenes (8 puntos) con 36 pruebas nuevas; reparación del worktree | `feature/patients-care-team-contract-2026-11-30` (`c6d2d6e`..`522f63c`), `wellq-base/tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, pendiente de revisión |
 
+## 7 de diciembre de 2026 — radiografías y revisión dentro de la misma clínica (frente Vicente, rumbo a la defensa del 12-12)
+
+Misma rama `feature/patients-care-team-contract-2026-11-30`. Foco: que el flujo de exámenes quede completo y demostrable para la defensa de Duoc.
+
+**1. Radiografías (requisito explícito del profesor). Sí hizo falta código.**
+- **Antes:** `exam_documents` solo guardaba `file_kind` (`pdf`/`image`/`video`), así que una radiografía era indistinguible de cualquier PNG. El `document_type` (`blood_panel`/`urine_panel`) existía solo en el formulario estructurado heredado (`CreateExam`), que está desactivado en la app de evaluación.
+- **Cambio:** `CreateExamDocumentV2.document_type: Literal['xray_image', 'clinical_document']`, con `clinical_document` por defecto, así que las cargas existentes no cambian. `xray_image` exige PNG o JPEG. Llega por el header opcional `X-Document-Type` en `POST /api/v1/patients/{id}/exam-documents`, se guarda en el documento y la respuesta lo expone.
+- `validate_document()` **no se tocó**: PNG y JPEG ya se validaban.
+- **Pruebas** (`d2ff9c0`):
+  - Una radiografía PNG y una JPEG sintéticas se guardan como `xray_image`, con su origen y centro.
+  - `range-review` responde `unsupported`, sin medidas ni diagnóstico, y no cambia el estado ni la revisión.
+  - El clínico la lista, la descarga con bytes idénticos y la confirma y valida con el flujo existente; el paciente la ve en su bandeja.
+  - Se rechaza `xray_image` con PDF o video, y un tipo desconocido.
+
+**2. Revisión y asignación dentro de la misma clínica. Sin cambios de código: el aislamiento por `client_id` ya lo cubría.** Se agregaron dos pruebas con la intención en el nombre (`b2a615d`):
+- **`test_admin_no_puede_vincular_paciente_y_clinico_de_clinicas_distintas`:** un clínico o paciente de otra clínica da 404 en ambos sentidos, y no se crea ningún vínculo.
+- **`test_clinico_nunca_ve_examenes_de_pacientes_de_otra_clinica`:** se inserta en la base de datos un vínculo erróneo hacia un `patient_id` válido de la otra clínica. Aun así, el clínico no ve ese examen al listar, descargar, leer rangos, revisar, abrir la ficha ni cargar, y el documento ajeno queda intacto.
+
+**Probado:** suite completa **104 OK** (`test_domain` 22, `test_mvp` 37, `test_ranges` 3 y `test_patients_contract` 42), más 15 subpruebas, contra MongoDB local real.
+
+**Matiz para la defensa:** el aislamiento es por `client_id` (tenant). En los datos demo cada tenant tiene una sola clínica (`clinic_alpha`, `clinic_beta`), así que "misma clínica" equivale a "mismo tenant". Si un tenant tuviera varias clínicas, el modelo no lo impide: `patients` no tiene `clinic_id` y el vínculo solo valida que el clínico pertenezca al tenant.
+
+**Bloqueos para una demo en vivo totalmente desde la interfaz (`mvp/static/app.js`):**
+- **Sin pantallas para admin ni operador.** El login de la UI solo tiene los botones "paciente" y "profesional" (`/api/demo/session` acepta solo esos dos roles), y no hay formulario de clave. El alta de pacientes, la asignación y la carga con origen solo se pueden mostrar por API (curl o Postman; Swagger está desactivado con `docs_url=None`).
+- **Sin carga de examen para el profesional en la UI.** Solo el paciente sube archivos, y por su ruta, que no marca `xray_image`. Una radiografía subida desde la UI queda sin `document_type`.
+- **El visor sí muestra imágenes:** la lectura del clínico muestra la imagen. Pero el texto de `unsupported` dice "Las imágenes requieren transcripción u OCR", lo que es engañoso para una radiografía. Tampoco se muestra el tipo de examen.
+- **Sin cuenta de paciente:** un paciente dado de alta por el admin no tiene cuenta para iniciar sesión (no hay endpoint de `user:manage`). Solo pueden entrar los pacientes sembrados.
+- **Despliegue:** esta rama no está publicada. El despliegue Vercel + Atlas de `wellq-base` del 9-10 corre lo que había en ese momento; publicar esto requiere merge y redeploy (decisión del equipo).
+
+| Fecha | Herramienta | Aporte | Evidencia | Validado por | Estado |
+|---|---|---|---|---|---|
+| 2026-12-07 | Claude (vía Vicente) | Tipo de examen radiografía (`xray_image`) con pruebas de punta a punta; pruebas explícitas de aislamiento por clínica; revisión de bloqueos de la UI para la demo | `feature/patients-care-team-contract-2026-11-30` (`d2ff9c0`, `b2a615d`), `wellq-base/tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, pendiente de revisión |
+
