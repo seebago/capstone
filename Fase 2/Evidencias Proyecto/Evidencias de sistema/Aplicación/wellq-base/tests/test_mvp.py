@@ -334,7 +334,8 @@ def test_demo_buttons_fixed_profiles_keep_backend_roles(setup):
             assert all(d['patient_id']=='patient_alpha' for d in client.get('/api/v1/exam-documents',headers=headers).json())
             if role=='clinician':
                 assert client.post('/api/v1/exam-documents',content=pdf_file(),headers={**headers,'Content-Type':'application/pdf','X-File-Name':'demo.pdf','Idempotency-Key':uuid4().hex}).status_code==403
-        assert client.post('/api/demo/session',json={'role':'admin'}).status_code==422
+        # admin/operator ya son perfiles demo válidos (ver test_patients_contract); un rol inventado no.
+        assert client.post('/api/demo/session',json={'role':'root'}).status_code==422
         assert client.post('/api/demo/session',json={'role':'patient','client_id':'demo_beta'}).status_code==422
         assert client.get('/api/v1/exam-documents').status_code==401
     assert db.security_events.count_documents({'action':'select_demo_profile','client_id':'demo_alpha'})>=2

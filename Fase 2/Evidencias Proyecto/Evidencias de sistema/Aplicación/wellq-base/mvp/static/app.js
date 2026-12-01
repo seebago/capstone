@@ -45,6 +45,7 @@ async function openRangeReview(doc){
  const download=el('a',lang==='es'?'Descargar archivo original':'Download original file');download.href=previewURL;download.download=doc.filename;original.append(download);
  layout.append(reading,original);dialog.append(layout);const close=el('button',t('close'));close.onclick=()=>dialog.close();dialog.append(close);dialog.showModal();
 }
+const STAFF_ROLES=['admin','operator'];
 let lang=['es','en'].includes(localStorage.getItem('wellq-language'))?localStorage.getItem('wellq-language'):'es';
 let filter='all', token='', me=null, exams=[], documents=[], patients=[], selected=null, createKey='', search='', pendingActions=new Map();
 const $=id=>document.getElementById(id), t=key=>copy[lang][key]||key;
@@ -58,12 +59,13 @@ async function perform(button,fn){clearNotice();button.disabled=true;try{await f
 function translate(){document.documentElement.lang=lang;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').value=lang;$('filters').setAttribute('aria-label',t('filterLabel'));$('exam-search').placeholder=t('searchPlaceholder');updateThemeLabel();if(me)render();}
 function signout(){$('range-dialog').close();clearPreview();filter='all';search='';$('exam-search').value='';token='';me=null;exams=[];documents=[];patients=[];uploadKey='';$('upload-form').reset();$('document-list').replaceChildren();selected=null;pendingActions.clear();syncProfileView();$('detail').replaceChildren();$('exam-list').replaceChildren();}
 async function refresh(){
- try{documents=await api('/api/v1/exam-documents');await api('/api/health');$('health').dataset.state='connected';}
+ try{documents=STAFF_ROLES.includes(me.role)?[]:await api('/api/v1/exam-documents');await api('/api/health');$('health').dataset.state='connected';}
  catch(error){$('health').dataset.state='offline';$('health').textContent=t('offline');throw error;}
  if(selected&&!documents.some(e=>e.document_id===selected))selected=null;render();
 }
 function renderDocuments(){
- $('structured-workspace').hidden=me.role==='patient';$('upload-form').hidden=me.role!=='patient';
+ const staff=STAFF_ROLES.includes(me.role);document.querySelector('.documents-panel').hidden=staff;$('staff-workspace').hidden=!staff;
+ $('structured-workspace').hidden=me.role!=='clinician';$('upload-form').hidden=me.role!=='patient';
  $('delivery-hint').textContent=t(me.role==='patient'?'patientDelivery':'clinicianDelivery');
  const list=$('document-list');list.replaceChildren();const example=el('button',t('exampleFile'));example.onclick=()=>downloadExample(example);list.append(example);
  if(!documents.length)list.append(el('p',t('noDocuments'),'muted'));
@@ -91,8 +93,8 @@ function syncProfileView(){
 }
 function render(){
  syncProfileView();if(!me)return;
- $('session-label').textContent=me.client_id.replace('demo_','').toUpperCase()+' / '+t(me.role==='patient'?'patient':'clinician');
- $('role-hint').textContent=t(me.role==='patient'?'patientDelivery':'clinicianDelivery');renderDocuments();
+ $('session-label').textContent=me.client_id.replace('demo_','').toUpperCase()+' / '+t(me.role);
+ $('role-hint').textContent=t(me.role+'Delivery');renderDocuments();if(typeof renderStaff==='function')renderStaff();
  $('count-all').textContent=documents.length;
  for(const [id,state] of [['count-awaiting','received'],['count-confirmed','confirmed'],['count-validated','validated']])$(id).textContent=documents.filter(d=>d.status===state).length;
  $('health').textContent=t($('health').dataset.state||'connected');
@@ -129,7 +131,7 @@ function check(id,label){const l=el('label',undefined,'review-check'),i=el('inpu
 async function act(exam,action,low){const body={action,extraction_id:exam.extraction_id,expected_revision:exam.revision};if(action==='confirm'){body.identity_confirmed=$('identity-check')?.checked||false;body.resolved_markers=$('confidence-check')?.checked?low.map(m=>m.marker_code):[];body.review_reason=$('review-reason').value;body.corrections=exam.proposal.filter(m=>Number($('edit-'+m.marker_code).value)!==m.value_canonical).map(m=>({marker_code:m.marker_code,value_canonical:Number($('edit-'+m.marker_code).value),reason:body.review_reason}));if(exam.proposal.some(m=>!$('edit-'+m.marker_code).value||!$('edit-'+m.marker_code).checkValidity()))throw Error('INVALID_INPUT');}
  const hash=JSON.stringify(body),key=pendingActions.get(hash)||crypto.randomUUID();pendingActions.set(hash,key);await api(`/api/v1/clinical-tests/${exam.clinical_test_id}/extraction`,{method:'PATCH',headers:{'Idempotency-Key':key},body:hash});pendingActions.delete(hash);filter='all';await refresh();notify(t('done'));}
 async function enterDemo(role,button){
- const buttons=[$('enter-patient'),$('enter-clinician')];buttons.forEach(b=>b.disabled=true);
+ const buttons=['patient','clinician','admin','operator'].map(r=>$('enter-'+r));buttons.forEach(b=>b.disabled=true);
  try{await perform(button,async()=>{const result=await api('/api/demo/session',{method:'POST',body:JSON.stringify({role})});token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();});}
  finally{buttons.forEach(b=>b.disabled=false);}
 }

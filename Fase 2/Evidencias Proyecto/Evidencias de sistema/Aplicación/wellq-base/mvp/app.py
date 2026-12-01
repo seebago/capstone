@@ -158,7 +158,7 @@ def create_app(settings=None):
     def demo_session(body: DemoProfile, request: Request):
         if not settings.demo_role_access:
             fail('DEMO_ACCESS_DISABLED', 404)
-        # Two fixed synthetic Alpha personas, never an arbitrary user or tenant selector.
+        # Fixed synthetic Alpha personas (one per role), never an arbitrary user or tenant selector.
         user = request.app.state.db.users.find_one({'_id': 'user_' + body.role + '_alpha',
             'client_id': 'demo_alpha', 'state': 'active', 'roles': [body.role],
             'subject.kind': body.role, 'subject.id': body.role + '_alpha'})

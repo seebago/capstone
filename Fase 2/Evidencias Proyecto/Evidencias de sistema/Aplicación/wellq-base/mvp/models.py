@@ -67,7 +67,8 @@ class ActionInput(StrictModel):
 
 
 class DemoProfile(StrictModel):
-    role: Literal["patient", "clinician"]
+    # admin/operator agregados para la demo (mismo patrón: personas sintéticas Alpha fijas).
+    role: Literal["patient", "clinician", "admin", "operator"]
 
 
 class DocumentReview(StrictModel):

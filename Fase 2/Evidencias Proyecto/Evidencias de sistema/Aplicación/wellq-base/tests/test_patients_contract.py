@@ -562,3 +562,26 @@ def test_clinico_nunca_ve_examenes_de_pacientes_de_otra_clinica(setup):
     # El documento de Beta no fue modificado por los intentos.
     stored = db.exam_documents.find_one({'document_id': beta_doc['document_id']})
     assert stored['status'] == 'received' and stored['revision'] == 1 and 'range_review' not in stored
+
+
+# --- UI mínima: login demo de los 4 roles -------------------------------------------------
+
+def test_demo_buttons_cover_four_roles_with_fixed_alpha_personas():
+    uri = os.getenv('WELLQ_TEST_MONGO_URI', 'mongodb://127.0.0.1:27018')
+    name = 'wellq_test_' + uuid4().hex
+    demo_config = Settings(uri, name, 'test-secret-only-' + uuid4().hex, 'OnlySyntheticTesting!42', demo_role_access=True)
+    try:
+        with TestClient(create_app(demo_config)) as demo:
+            for role in ('patient', 'clinician', 'admin', 'operator'):
+                session = demo.post('/api/demo/session', json={'role': role})
+                assert session.status_code == 200, (role, session.text)
+                me = demo.get('/api/me', headers={'Authorization': 'Bearer ' + session.json()['access_token']}).json()
+                assert me['role'] == role and me['client_id'] == 'demo_alpha'
+            assert demo.post('/api/demo/session', json={'role': 'root'}).status_code == 422
+            assert demo.post('/api/demo/session', json={'role': 'admin', 'client_id': 'demo_beta'}).status_code == 422
+            page = demo.get('/').text
+            for button in ('enter-patient', 'enter-clinician', 'enter-admin', 'enter-operator'):
+                assert 'id="' + button + '"' in page
+            assert demo.get('/static/staff.js').status_code == 200
+    finally:
+        MongoClient(uri).drop_database(name)
