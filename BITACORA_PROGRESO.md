@@ -803,3 +803,61 @@ Misma rama `feature/patients-care-team-contract-2026-11-30`. Foco: que el flujo 
 |---|---|---|---|---|---|
 | 2026-12-07 | Claude (vía Vicente) | Interfaz mínima (stopgap) para la demo: entrada de admin/operador, pantallas de admin y operador, carga interna del profesional, visor de radiografías, código de acceso del paciente; endpoints `GET /api/v1/clinicians` y de código de acceso con pruebas | `feature/patients-care-team-contract-2026-11-30` (`34d96f0`..`b41e270`), `wellq-base/mvp/static/staff.js`, `tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, probado en navegador local; pendiente revisión y despliegue |
 
+
+## 1 de diciembre de 2026 — despliegue de la rama del contrato en Vercel, proyecto aparte (frente Vicente)
+
+Objetivo: tener la rama `feature/patients-care-team-contract-2026-11-30` en una URL pública para probarla y mostrarla el 12-12, **sin tocar** la publicación de octubre (`wellq-mvp.vercel.app`).
+
+**Por qué un proyecto aparte.** `wellq-mvp` vive en el equipo Vercel `capstone-2a4b`, que es de Sebastián, y la sesión Vercel de Vicente no tiene acceso: la API devuelve 404. El cluster Atlas `wellq-demo` también es de Sebastián. Se decidió, con autorización de Vicente, crear un proyecto nuevo en la cuenta de Vicente.
+
+| Qué | Valor |
+|---|---|
+| URL pública | https://wellq-mvp-preview.vercel.app |
+| Proyecto Vercel | `wellq-mvp-preview` (cuenta `vicentelopezhandres-7712`, Hobby, preset FastAPI, Python 3.12) |
+| Base de datos | `wellq_demo_preview`, nueva y vacía al inicio, en el cluster Atlas de Vicente (`atlas-fulvous-helmet`). No toca los datos de octubre ni los de la app Node |
+| Código desplegado | `8d34bb6`, exportado con `git archive`: solo archivos commiteados |
+| Variables (solo nombres) | `WELLQ_MONGO_URI` (la cargó Vicente), `WELLQ_JWT_SECRET` y `WELLQ_DEMO_PASSWORD` (aleatorias, nunca mostradas), `WELLQ_DATABASE`, `WELLQ_ALLOWED_HOSTS`, `WELLQ_DEMO_ROLE_ACCESS`. Todas en Production y marcadas sensitive |
+
+**Fallo real encontrado en Vercel, que no aparecía en local.**
+- **Síntoma:** el primer arranque contra la base vacía dio 500 `FUNCTION_INVOCATION_FAILED`.
+- **Causa:** el log mostró `pymongo.errors.CollectionInvalid: collection clinicians already exists`. Dos instancias arrancaron a la vez (pedidos a `/` y `/favicon.ico`) y ambas intentaron crear las colecciones.
+- **Arreglo** (commit `8d34bb6`): se ignora esa carrera, tanto `CollectionInvalid` como `OperationFailure` 48 `NamespaceExists`, este último encontrado por el propio test.
+- **Test:** `test_initialize_tolerates_concurrent_cold_starts` falla sin el arreglo y pasa 5 de 5 veces con él.
+- **Suite:** 112/112 con 15 subtests.
+
+**Flujo completo verificado contra la URL pública** (Chromium del panel, datos ficticios):
+1. Admin registra a `pac_valentina_vercel` y lo asigna a Demo Clinician Alpha.
+2. El operador sube una radiografía PNG con centro "Clínica Externa Ñuñoa" (201, las tildes llegan bien).
+3. El profesional la ve con tipo y origen y la abre en el visor de radiografía; la imagen llega íntegra desde Atlas.
+4. El profesional sube un PDF interno, que se renderiza con PDF.js.
+5. Admin genera un código de acceso.
+6. Un código inválido muestra el mensaje legible.
+7. La paciente entra con su código y ve los dos exámenes.
+
+**Diferencias medidas entre Vercel y local:**
+- **Tamaño de archivo:**
+
+  | Tamaño | Resultado |
+  |---|---|
+  | 3,98 MB | 201 |
+  | 4,24 MB | 413 `FILE_TOO_LARGE` (JSON de la app; en local es igual) |
+  | 4,96 MB | 413 `FUNCTION_PAYLOAD_TOO_LARGE` en **texto plano de Vercel**, sin llegar a la app |
+
+  La UI corta en 4 MiB antes de enviar, así que el usuario no ve ese caso; un cliente API sí.
+- **MP4:** un mp4 mínimo da 201.
+- **Arranque en frío:** el primer `/api/health` tras desplegar tardó 3,9 s; en caliente, 0,35–0,5 s. La URL de octubre tardó 10,4 s en frío.
+- **URL por despliegue:** `*-vicentelopezhandres-7712.vercel.app` pide login de Vercel (302); la pública no.
+
+**Datos de prueba que quedaron en `wellq_demo_preview`:**
+- `pac_valentina_vercel` con 2 exámenes.
+- 4 archivos de ruido (PNG de 3,6–4,0 MB) y un mp4 mínimo en `patient_alpha_unlinked`, que ningún profesional ve.
+
+No se borró nada. Antes de presentar conviene decidir si se limpia la base.
+
+No se hizo merge a `main` ni a `develop`, y `wellq-mvp` (octubre) no se tocó; su `/api/health` sigue respondiendo 200.
+
+**Corrección de fechas:** las dos entradas anteriores fechadas "7 de diciembre" corresponden en realidad a trabajo anterior a hoy (1-12, según los logs de Vercel); se dejan tal cual para no reescribir historia.
+
+| Fecha | IA | Aporte | Evidencia | Validación | Estado |
+|---|---|---|---|---|---|
+| 2026-12-01 | Claude (vía Vicente) | Despliegue de la rama en proyecto Vercel aparte con BD separada; arreglo de carrera en arranques en frío concurrentes con test; recorrido completo y pruebas de límites contra la URL pública | https://wellq-mvp-preview.vercel.app, commit `8d34bb6`, `wellq-base/DEPLOYMENT.md` | Pendiente integrante humano (Sebastián/Aron) | Desplegado y probado; pendiente decisión sobre URL de la defensa |

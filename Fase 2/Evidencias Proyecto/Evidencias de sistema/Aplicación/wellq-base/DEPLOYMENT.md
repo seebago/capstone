@@ -85,3 +85,22 @@ cerrar el túnel al terminar. No es el despliegue permanente.
 ## Publicación real — 9 octubre de 2026
 
 https://wellq-mvp.vercel.app responde sin sesión Vercel y usa MongoDB Atlas. Solo perfiles y documentos sintéticos. Funciona independientemente del PC local. Ver pruebas/vercel-2026-10-09/PUBLICACION_VERIFICADA.md para comprobaciones y límites. Secrets configurados en Vercel fuera del repositorio. requirements.txt contiene versiones fijadas directamente por compatibilidad con el parser Vercel; conservar sincronía con requirements.lock.txt. No hay despliegue automático por Git configurado.
+
+## Publicación de la rama del contrato — 1 de diciembre de 2026
+
+https://wellq-mvp-preview.vercel.app es un proyecto Vercel **aparte** (`wellq-mvp-preview`, cuenta de Vicente). No reemplaza a `wellq-mvp.vercel.app`, que sigue con la versión de octubre en la cuenta de Sebastián.
+
+- **Base de datos:** `wellq_demo_preview`.
+- **Variables:** las mismas de arriba, solo en Production, marcadas sensitive.
+- **Despliegue:** CLI desde un `git archive` del commit, sin integración Git:
+
+  ```bash
+  vercel deploy --prod --scope vicentelopezhandres-7712
+  ```
+
+- **Preset:** el proyecto necesita el framework **FastAPI**. Con preset nulo el build falla con `The pattern "app.py" defined in functions doesn't match any Serverless Functions`.
+- **Por qué producción del proyecto aparte y no preview:**
+  - `WELLQ_ALLOWED_HOSTS` no admite comodines, y cada URL de preview cambia, así que respondería 403 `LOCAL_DEMO_ONLY`.
+  - En Hobby, la protección de Vercel pide login en las URLs de preview.
+- **Arranques concurrentes:** resueltos en `initialize()` (ver bitácora 1-12).
+- **Límites efectivos:** 4 MiB en la app (413 JSON). Sobre 4,5 MB responde Vercel con 413 en texto plano.
