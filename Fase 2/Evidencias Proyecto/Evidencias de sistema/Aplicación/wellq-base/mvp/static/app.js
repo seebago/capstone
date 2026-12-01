@@ -59,7 +59,7 @@ async function perform(button,fn){clearNotice();button.disabled=true;try{await f
 function translate(){document.documentElement.lang=lang;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));$('language').value=lang;$('filters').setAttribute('aria-label',t('filterLabel'));$('exam-search').placeholder=t('searchPlaceholder');updateThemeLabel();if(me)render();}
 function signout(){$('range-dialog').close();clearPreview();filter='all';search='';$('exam-search').value='';token='';me=null;exams=[];documents=[];patients=[];uploadKey='';$('upload-form').reset();$('document-list').replaceChildren();selected=null;pendingActions.clear();syncProfileView();$('detail').replaceChildren();$('exam-list').replaceChildren();}
 async function refresh(){
- try{documents=STAFF_ROLES.includes(me.role)?[]:await api('/api/v1/exam-documents');await api('/api/health');$('health').dataset.state='connected';}
+ try{documents=STAFF_ROLES.includes(me.role)?[]:await api('/api/v1/exam-documents');if(typeof loadStaff==='function')await loadStaff();await api('/api/health');$('health').dataset.state='connected';}
  catch(error){$('health').dataset.state='offline';$('health').textContent=t('offline');throw error;}
  if(selected&&!documents.some(e=>e.document_id===selected))selected=null;render();
 }

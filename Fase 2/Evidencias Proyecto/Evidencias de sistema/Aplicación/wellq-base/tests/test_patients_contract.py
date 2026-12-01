@@ -585,3 +585,17 @@ def test_demo_buttons_cover_four_roles_with_fixed_alpha_personas():
             assert demo.get('/static/staff.js').status_code == 200
     finally:
         MongoClient(uri).drop_database(name)
+
+
+# --- Selector de clínicos para la asignación (admin) ---------------------------------------
+
+def test_admin_lists_only_clinicians_of_own_clinic(setup):
+    client, _, headers = setup
+    alpha = client.get('/api/v1/clinicians', headers=headers['admin.alpha'])
+    assert alpha.status_code == 200
+    assert [c['clinician_id'] for c in alpha.json()['results']] == ['clinician_alpha']
+    beta = client.get('/api/v1/clinicians', headers=headers['admin.beta']).json()['results']
+    assert [c['clinician_id'] for c in beta] == ['clinician_beta']
+    assert client.get('/api/v1/clinicians?client_id=demo_beta', headers=headers['admin.alpha']).status_code == 422
+    for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
+        assert client.get('/api/v1/clinicians', headers=headers[role]).status_code == 403, role

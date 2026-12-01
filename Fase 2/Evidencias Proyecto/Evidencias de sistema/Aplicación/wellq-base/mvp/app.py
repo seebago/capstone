@@ -418,6 +418,17 @@ def create_app(settings=None):
         staff_event(db, ctx, 'assign_care_team', identifier)
         return public_link(link)
 
+    @app.get('/api/v1/clinicians')
+    def list_clinicians(request: Request, user=Depends(current_user)):
+        """Clínicos activos del client_id del token, para el selector de asignación del admin."""
+        ctx = staff_access(request, user, 'care_team:assign', 'care_team:read')
+        if request.query_params:
+            fail('INVALID_INPUT', 422)
+        found = request.app.state.db.clinicians.find({'client_id': ctx.client_id, 'state': 'active'}).sort(
+            [('last_name', 1), ('first_name', 1)]).limit(200)
+        return {'results': [{'clinician_id': c['clinician_id'], 'first_name': c.get('first_name', ''),
+                             'last_name': c.get('last_name', ''), 'clinic_id': c.get('clinic_id')} for c in found]}
+
     @app.get('/api/v1/care-team-links')
     def list_links(request: Request, user=Depends(current_user),
                    patient_id: str | None = Query(default=None, pattern=r'^[A-Za-z0-9_-]{1,80}$'),
