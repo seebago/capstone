@@ -754,3 +754,52 @@ Misma rama `feature/patients-care-team-contract-2026-11-30`. Foco: que el flujo 
 |---|---|---|---|---|---|
 | 2026-12-07 | Claude (vía Vicente) | Tipo de examen radiografía (`xray_image`) con pruebas de punta a punta; pruebas explícitas de aislamiento por clínica; revisión de bloqueos de la UI para la demo | `feature/patients-care-team-contract-2026-11-30` (`d2ff9c0`, `b2a615d`), `wellq-base/tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, pendiente de revisión |
 
+## 7 de diciembre de 2026 (tarde) — interfaz mínima para la demo del 12-12 (frente Vicente)
+
+**Decisión del equipo:** construir nosotros lo mínimo de interfaz para mostrar la demo completa en vivo, sin curl ni Postman y sin esperar al integrante de frontend. Es un **stopgap funcional**, no reemplaza el trabajo visual de Aron; la propia interfaz lo dice ("Interfaz mínima provisoria para la demostración"). Misma rama `feature/patients-care-team-contract-2026-11-30`.
+
+**Patrón respetado:**
+- `mvp/static` es JS plano, sin framework.
+- Todo lo nuevo va en `mvp/static/staff.js`, que reutiliza los helpers de `app.js`; `app.js` solo recibe ganchos mínimos.
+- Textos solo vía `copy`/`t()` en es y en. Colores solo con las variables de tema, así que claro y oscuro funcionan.
+
+**Hecho (un commit por punto, suite completa después de cada uno):**
+1. **Entrada demo para admin y operador** (`34d96f0`): `/api/demo/session` acepta los 4 roles, con las personas sintéticas Alpha fijas.
+   - En `test_mvp` el 422 para `admin` pasó a probarse con un rol inventado (`root`), por este cambio de decisión.
+2. **Pantalla de admin** (`d6201ba`):
+   - Registrar, buscar, asignar desde la fila del paciente y listar vínculos.
+   - Endpoint nuevo `GET /api/v1/clinicians`; sin él no había cómo elegir profesional.
+   - Errores 403, 404 y 409 traducidos por código.
+3. **Pantalla de operador** (`b427f85`): búsqueda y carga de examen externo con centro obligatorio. **La UI no ofrece `internal`**, y el backend igual responde 403.
+4. **Carga interna del profesional** (`a65be9b`):
+   - El selector muestra solo pacientes vinculados.
+   - Se corrigió el atributo `pattern` inválido del formulario de admin.
+5. **Visor de radiografías** (`6272704`):
+   - Para `xray_image`, el diálogo dice "Revisión de radiografía" y aclara que es revisión visual sin lectura automática ni interpretación.
+   - Se quitó "Las imágenes requieren transcripción u OCR".
+   - Tipo y origen visibles como etiquetas en la lista, la ficha y el diálogo. El PDF no cambió.
+6. **Ingreso del paciente registrado** (`b41e270`):
+   - El admin emite un **código de acceso** de 80 bits, válido 24 h, que se muestra una sola vez; en la base de datos solo queda su digest.
+   - El paciente entra con ese código en un campo único del login.
+   - Respeta la decisión del 8-10 de no usar formulario de correo y clave.
+   - Es un mecanismo de demo, no autenticación real. Está documentado en el contrato (sección 4b).
+
+**Probado:**
+- **Suite completa: 111 OK** (`test_domain` 22, `test_mvp` 37, `test_ranges` 3 y `test_patients_contract` 49), más 15 subpruebas, contra MongoDB local real.
+- **Navegador**, con la app corriendo en local:
+  - Flujo de punta a punta: admin registra a una paciente sintética → la asigna → el operador sube su radiografía PNG desde un centro externo → el clínico la ve y la abre con el visor de radiografía → sube un PDF interno → el admin emite el código → la paciente entra con el código y ve su radiografía.
+  - El 409 por duplicado y el código inválido se muestran con mensajes legibles.
+  - Inglés y tema claro sin textos sin traducir; ancho de celular sin scroll horizontal.
+  - La vista del paciente sembrado sigue igual.
+
+**No probado / límites conocidos:**
+- No se probó en un celular físico ni en Safari, solo en el navegador integrado: Chromium y emulación de celular.
+- Los archivos para la prueba en navegador se generaron en la propia página (PNG con canvas, PDF de ejemplo de la app), no con el diálogo nativo de archivos.
+- El operador no ve lo que cargó en sesiones anteriores: no tiene `exam:read` por contrato, así que la lista de "cargas recientes" es solo de la sesión.
+- **El profesional no puede asignarse pacientes ni ver pacientes sin vínculo**, por diseño. El admin debe asignar antes de la demo, o en vivo.
+- **No está desplegado.** El despliegue Vercel + Atlas de `wellq-base` (9-10) no tiene esta rama; publicarla requiere merge y redeploy (decisión del equipo).
+
+| Fecha | Herramienta | Aporte | Evidencia | Validado por | Estado |
+|---|---|---|---|---|---|
+| 2026-12-07 | Claude (vía Vicente) | Interfaz mínima (stopgap) para la demo: entrada de admin/operador, pantallas de admin y operador, carga interna del profesional, visor de radiografías, código de acceso del paciente; endpoints `GET /api/v1/clinicians` y de código de acceso con pruebas | `feature/patients-care-team-contract-2026-11-30` (`34d96f0`..`b41e270`), `wellq-base/mvp/static/staff.js`, `tests/test_patients_contract.py` | Pendiente integrante humano (Sebastián/Aron) | Implementado, probado en navegador local; pendiente revisión y despliegue |
+
