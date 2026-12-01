@@ -456,3 +456,37 @@ def test_local_pdf_viewer_assets_and_policy(setup):
         assert response.status_code==200 and response.headers['content-type'].startswith('text/javascript')
     policy=client.get('/').headers['content-security-policy']
     assert "worker-src 'self'" in policy and "object-src 'none'" in policy and "frame-ancestors 'none'" in policy
+
+
+def test_initialize_tolerates_concurrent_cold_starts():
+    """Dos instancias serverless arrancando a la vez sobre una BD vacía no deben botar el lifespan.
+
+    Reproduce lo observado en Vercel el 2026-12-01: ambas ven la colección ausente y la
+    segunda recibía CollectionInvalid('collection clinicians already exists').
+    """
+    from mvp.database import initialize
+    uri = os.getenv('WELLQ_TEST_MONGO_URI', 'mongodb://127.0.0.1:27018')
+    mongo = MongoClient(uri, serverSelectionTimeoutMS=3000)
+    name = f'wellq_test_coldstart_{uuid4().hex[:8]}'
+    try:
+        db = mongo[name]
+        initialize(db, 'synthetic-password-123')
+
+        class StaleListing:
+            """Ve la BD como estaba antes de que la otra instancia creara las colecciones."""
+            def __init__(self, real):
+                self._real = real
+            def list_collection_names(self):
+                return []
+            def __getattr__(self, attr):
+                return getattr(self._real, attr)
+            def __getitem__(self, key):
+                return self._real[key]
+
+        initialize(StaleListing(db), 'synthetic-password-123')
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: initialize(mongo[name + '_par'], 'synthetic-password-123'), range(4)))
+        assert db.users.count_documents({}) == mongo[name + '_par'].users.count_documents({}) > 0
+    finally:
+        mongo.drop_database(name)
+        mongo.drop_database(name + '_par')

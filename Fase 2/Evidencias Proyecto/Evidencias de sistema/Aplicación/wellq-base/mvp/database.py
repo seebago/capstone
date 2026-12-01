@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from pymongo import MongoClient, ASCENDING
+from pymongo.errors import CollectionInvalid, OperationFailure
 from .security import hash_password
 
 
@@ -19,10 +20,18 @@ def initialize(db, password):
                    'care_team_links', 'clinical_tests', 'security_events', 'exam_documents')
     for name in collections:
         if name not in db.list_collection_names():
-            db.create_collection(name, validator={'$jsonSchema': {
-                'bsonType': 'object', 'required': ['client_id'],
-                'properties': {'client_id': {'bsonType': 'string', 'minLength': 1}}
-            }})
+            try:
+                db.create_collection(name, validator={'$jsonSchema': {
+                    'bsonType': 'object', 'required': ['client_id'],
+                    'properties': {'client_id': {'bsonType': 'string', 'minLength': 1}}
+                }})
+            except CollectionInvalid:
+                # Otra instancia (arranque en frío concurrente en Vercel) la creó entre
+                # list_collection_names() y create_collection(): ya existe, seguir.
+                pass
+            except OperationFailure as error:
+                if error.code != 48:  # NamespaceExists: misma carrera, detectada por el servidor.
+                    raise
         db[name].create_index([('client_id', ASCENDING)])
     for collection, field in [('patients', 'patient_id'), ('clinics', 'clinic_id'),
                                ('clinicians', 'clinician_id'), ('cases', 'case_id'),
