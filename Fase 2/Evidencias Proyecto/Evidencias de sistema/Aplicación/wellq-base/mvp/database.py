@@ -29,6 +29,7 @@ def initialize(db, password):
                                ('users', 'email_norm'), ('clinical_tests', 'clinical_test_id')]:
         db[collection].create_index([('client_id', 1), (field, 1)], unique=True)
     db.users.create_index('email_norm', unique=True)
+    db.users.create_index('access_code_digest', unique=True, sparse=True)
     db.clinical_tests.create_index([('client_id', 1), ('patient_id', 1), ('created_at', -1)])
     db.clinical_tests.create_index([('client_id', 1), ('created_by', 1), ('creation_key', 1)], unique=True)
     db.care_team_links.create_index([('client_id', 1), ('clinician_id', 1), ('patient_id', 1)], unique=True)

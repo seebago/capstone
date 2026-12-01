@@ -171,6 +171,36 @@ Reutiliza `validate_document()` existente, extendiendo la lista de MIME/extensi�
 permitida — **no se reescribe la validación de seguridad de archivos ya probada**,
 solo se amplía la lista blanca.
 
+## 4b. Agregados para la interfaz mínima de la demo (7-12-2026)
+
+### `GET /api/v1/clinicians`
+- **Permiso:** `care_team:assign` o `care_team:read` (admin).
+- **Respuesta:** `{"results": [{"clinician_id", "first_name", "last_name", "clinic_id"}]}`, solo con los clínicos activos del `client_id` del token.
+- **Uso:** alimenta el selector de asignación.
+- **Errores:** cualquier query param da 422.
+
+### `POST /api/v1/patients/{patient_id}/access-code` — código de ingreso del paciente
+- **Permiso:** `user:manage` (admin).
+- **Respuesta `201`:** `{"patient_id", "access_code": "XXXX-XXXX-XXXX-XXXX", "expires_at", "synthetic_only": true}`.
+- **Cuenta:** crea la cuenta del paciente, con rol `patient` y `subject` hacia ese `patient_id`, o reutiliza la existente si ya tiene una (por ejemplo, un paciente sembrado).
+- **El código:**
+  - Es aleatorio (80 bits, alfabeto sin 0/O/1/I), vale 24 h y **se muestra una sola vez**.
+  - En la base de datos solo queda su digest SHA-256.
+  - Emitir uno nuevo invalida el anterior.
+- **Errores:** `404 PATIENT_NOT_FOUND` si no existe en el tenant del admin.
+- **Alcance:** es un mecanismo de **demo**. Respeta la decisión del 8-10 de no usar formulario de correo y clave; no es recuperación de contraseña ni autenticación de identidad real.
+
+### `POST /api/session/access-code`
+- **Request:** `{"access_code": "XXXX-XXXX-XXXX-XXXX"}`; acepta minúsculas.
+- **Respuesta `200`:** `{"access_token", "token_type": "bearer"}`, con el JWT de esa cuenta de paciente y su `client_id`.
+- **Errores:** `401 INVALID_ACCESS_CODE` si el código no existe, venció o fue reemplazado; `422` si el formato es inválido o hay campos extra.
+- **Seguridad:**
+  - Comparte el límite de intentos por IP con `/api/session`.
+  - Audita cada intento como `login_access_code` en `security_events`, sin registrar el código.
+
+### Demo por botones
+`/api/demo/session` acepta además `admin` y `operator`, siempre con las personas sintéticas fijas de Alpha.
+
 ## 5. Errores — convención (igual que hoy, documentada explícitamente)
 
 | Código HTTP | `detail` | Cuándo |
@@ -180,6 +210,7 @@ solo se amplía la lista blanca.
 | 403 | `ORIGIN_NOT_ALLOWED` | Rol sin permiso para el `origin` pedido (p. ej. operador con `internal`) |
 | 404 | `PATIENT_NOT_FOUND`, `CLINICIAN_NOT_FOUND` | No existe en el `client_id` del token, **o existe pero sin vínculo/permiso** (mismo código, no se diferencia para no filtrar info entre tenants) |
 | 409 | `PATIENT_ALREADY_EXISTS`, `LINK_ALREADY_EXISTS`, `IDEMPOTENCY_CONFLICT` | Choque con índice único compuesto por `client_id` |
+| 401 | `INVALID_ACCESS_CODE` | Código de acceso inexistente, vencido o reemplazado |
 | 422 | `INVALID_INPUT` (o el código de `validate_document`) | Payload mal formado |
 
 ## 6. Pruebas prioritarias (pedidas explícitamente por Sebastián)

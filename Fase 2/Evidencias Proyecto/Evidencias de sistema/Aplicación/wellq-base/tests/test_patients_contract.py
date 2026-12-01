@@ -599,3 +599,93 @@ def test_admin_lists_only_clinicians_of_own_clinic(setup):
     assert client.get('/api/v1/clinicians?client_id=demo_beta', headers=headers['admin.alpha']).status_code == 422
     for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
         assert client.get('/api/v1/clinicians', headers=headers[role]).status_code == 403, role
+
+
+# --- Código de acceso temporal para pacientes registrados por el admin ------------------------
+
+import re  # noqa: E402
+
+CODE = re.compile(r'^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$')
+
+
+def issue_code(setup, patient_id, role='admin.alpha'):
+    client, _, headers = setup
+    return client.post(f'/api/v1/patients/{patient_id}/access-code', headers=headers[role])
+
+
+def code_login(setup, code):
+    client, _, _ = setup
+    return client.post('/api/session/access-code', json={'access_code': code})
+
+
+def test_new_patient_logs_in_with_one_time_shown_code_and_uses_the_flow(setup):
+    client, db, headers = setup
+    pid = new_patient(setup, first_name='Nueva', last_name='Paciente').json()['patient_id']
+    issued = issue_code(setup, pid)
+    assert issued.status_code == 201, issued.text
+    code = issued.json()['access_code']
+    from datetime import datetime, timezone
+    assert CODE.match(code) and datetime.fromisoformat(issued.json()['expires_at']) > datetime.now(timezone.utc)
+    account = db.users.find_one({'subject.id': pid, 'client_id': 'demo_alpha'})
+    assert account and account['roles'] == ['patient']
+    assert code not in str(account) and code not in str(list(db.security_events.find({'target_id': pid})))
+
+    login = code_login(setup, code.lower())  # se acepta en minúsculas
+    assert login.status_code == 200
+    patient = {'Authorization': 'Bearer ' + login.json()['access_token']}
+    me = client.get('/api/me', headers=patient).json()
+    assert me['role'] == 'patient' and me['client_id'] == 'demo_alpha'
+    assert client.get('/api/v1/exam-documents', headers=patient).json() == []
+    # Sin profesional asignado no puede subir; tras el vínculo sí, y el clínico lo recibe.
+    upload = lambda: client.post('/api/v1/exam-documents', content=synthetic_pdf(), headers={
+        **patient, 'Content-Type': 'application/pdf', 'X-File-Name': 'mi-examen.pdf', 'Idempotency-Key': uuid4().hex})
+    assert upload().status_code == 409
+    assert link(setup, pid).status_code == 201
+    doc = upload()
+    assert doc.status_code == 201
+    seen = {d['document_id'] for d in client.get('/api/v1/exam-documents', headers=headers['clinician.alpha']).json()}
+    assert doc.json()['document_id'] in seen
+
+
+def test_reissuing_invalidates_previous_code_and_expired_code_fails(setup):
+    _, db, _ = setup
+    pid = new_patient(setup).json()['patient_id']
+    first = issue_code(setup, pid).json()['access_code']
+    second = issue_code(setup, pid).json()['access_code']
+    assert first != second
+    bad = code_login(setup, first)
+    assert bad.status_code == 401 and bad.json()['detail'] == 'INVALID_ACCESS_CODE'
+    assert code_login(setup, second).status_code == 200
+    db.users.update_one({'subject.id': pid}, {'$set': {'access_code_expires_at': '2000-01-01T00:00:00+00:00'}})
+    assert code_login(setup, second).status_code == 401
+    assert db.users.count_documents({'subject.id': pid, 'client_id': 'demo_alpha'}) == 1
+
+
+def test_access_code_respects_tenant_and_role(setup):
+    beta_patient = new_patient(setup, role='admin.beta').json()['patient_id']
+    response = issue_code(setup, beta_patient, role='admin.alpha')
+    assert response.status_code == 404 and response.json()['detail'] == 'PATIENT_NOT_FOUND'
+    for role in ['operator.alpha', 'clinician.alpha', 'patient.alpha']:
+        assert issue_code(setup, 'patient_alpha', role=role).status_code == 403, role
+    # Código de un paciente beta: entra a su propio tenant, nunca al del admin alpha.
+    client, _, _ = setup
+    code = issue_code(setup, beta_patient, role='admin.beta').json()['access_code']
+    token = code_login(setup, code).json()['access_token']
+    assert client.get('/api/me', headers={'Authorization': 'Bearer ' + token}).json()['client_id'] == 'demo_beta'
+
+
+def test_access_code_for_seeded_patient_reuses_existing_account(setup):
+    client, db, _ = setup
+    code = issue_code(setup, 'patient_alpha').json()['access_code']
+    assert db.users.count_documents({'subject.id': 'patient_alpha', 'client_id': 'demo_alpha'}) == 1
+    token = code_login(setup, code).json()['access_token']
+    me = client.get('/api/me', headers={'Authorization': 'Bearer ' + token}).json()
+    assert me['email'] == 'patient.alpha@wellq.test'
+
+
+def test_access_code_login_rejects_bad_input(setup):
+    assert code_login(setup, 'AAAA-AAAA-AAAA-AAAA').status_code == 401
+    client, _, _ = setup
+    assert client.post('/api/session/access-code', json={'access_code': 'no-es-un-codigo'}).status_code == 422
+    assert client.post('/api/session/access-code', json={'access_code': 'AAAA-AAAA-AAAA-AAAA',
+                                                          'client_id': 'demo_beta'}).status_code == 422

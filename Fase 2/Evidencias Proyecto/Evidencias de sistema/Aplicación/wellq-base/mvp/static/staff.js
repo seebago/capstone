@@ -11,13 +11,13 @@ Object.assign(copy.en,{admin:'Administration',operator:'Operator',enterAdmin:'En
  linksTitle:'Patient–clinician links',linksHint:'Only clinicians of this clinic. The clinician sees the patient as soon as the link exists.',noLinks:'No links yet.',linkState_active:'Active',
  PATIENT_NOT_FOUND:'The patient does not exist in this clinic or is not available to this profile.',CLINICIAN_NOT_FOUND:'The clinician does not exist in this clinic.',PATIENT_ALREADY_EXISTS:'A patient with that identifier already exists in this clinic.',LINK_ALREADY_EXISTS:'That patient is already assigned to that clinician.',ORIGIN_NOT_ALLOWED:'This profile cannot record exams with that origin.',CLINICIAN_REQUIRED:'Choose a clinician before assigning.'});
 
-Object.assign(copy.es,{originCenter:'Centro de origen',staffFileLimits:'PDF, PNG, JPG o MP4 · máximo 4 MB · la radiografía debe ser PNG o JPG · solo documentos ficticios.',uploadExternal:'Cargar examen externo',uploadExternalHint:'El examen queda registrado como externo, con el centro que lo emitió. Este perfil no registra exámenes internos.',chooseUploadPatient:'Busca al paciente y elige “Cargar examen”.',uploadFor:'Cargar examen',uploadedFor:'Examen cargado para',CENTER_REQUIRED:'Indica el centro de origen del examen externo.',XRAY_IMAGE_REQUIRED:'Una radiografía debe ser una imagen PNG o JPG.',PATIENT_REQUIRED:'Elige el paciente del examen.',staffUploaded:'Examen cargado. Lo verá el profesional asignado al paciente.',uploadInternal:'Subir examen propio (interno)',uploadInternalHint:'Examen realizado en esta clínica (por ejemplo, tu evaluación kinesiológica) para uno de tus pacientes vinculados.',noLinkedPatients:'No tienes pacientes vinculados todavía.',clinicianUploaded:'Examen interno cargado. Ya aparece en tu lista de archivos.'});
-Object.assign(copy.en,{originCenter:'Originating centre',staffFileLimits:'PDF, PNG, JPG or MP4 · up to 4 MB · an X-ray must be PNG or JPG · fictional documents only.',uploadExternal:'Upload external exam',uploadExternalHint:'The exam is recorded as external, with the centre that issued it. This profile does not record internal exams.',chooseUploadPatient:'Search the patient and choose “Upload exam”.',uploadFor:'Upload exam',uploadedFor:'Exam uploaded for',CENTER_REQUIRED:'Enter the originating centre of the external exam.',XRAY_IMAGE_REQUIRED:'An X-ray must be a PNG or JPG image.',PATIENT_REQUIRED:'Choose the exam patient.',staffUploaded:'Exam uploaded. The patient’s assigned clinician will see it.',uploadInternal:'Upload own exam (internal)',uploadInternalHint:'Exam performed at this clinic (for example, your kinesiology assessment) for one of your linked patients.',noLinkedPatients:'You have no linked patients yet.',clinicianUploaded:'Internal exam uploaded. It now appears in your file list.'});
+Object.assign(copy.es,{originCenter:'Centro de origen',staffFileLimits:'PDF, PNG, JPG o MP4 · máximo 4 MB · la radiografía debe ser PNG o JPG · solo documentos ficticios.',uploadExternal:'Cargar examen externo',uploadExternalHint:'El examen queda registrado como externo, con el centro que lo emitió. Este perfil no registra exámenes internos.',chooseUploadPatient:'Busca al paciente y elige “Cargar examen”.',uploadFor:'Cargar examen',uploadedFor:'Examen cargado para',CENTER_REQUIRED:'Indica el centro de origen del examen externo.',XRAY_IMAGE_REQUIRED:'Una radiografía debe ser una imagen PNG o JPG.',PATIENT_REQUIRED:'Elige el paciente del examen.',staffUploaded:'Examen cargado. Lo verá el profesional asignado al paciente.',uploadInternal:'Subir examen propio (interno)',uploadInternalHint:'Examen realizado en esta clínica (por ejemplo, tu evaluación kinesiológica) para uno de tus pacientes vinculados.',noLinkedPatients:'No tienes pacientes vinculados todavía.',clinicianUploaded:'Examen interno cargado. Ya aparece en tu lista de archivos.',accessCodeLabel:'¿Te registraron en la clínica? Ingresa con tu código de acceso',accessCodeEnter:'Entrar con código',issueCode:'Código de acceso',accessCodeOnce:'Código de acceso del paciente. Se muestra una sola vez: entrégaselo ahora. Generar otro invalida este.',accessCodeExpires:'Vence',INVALID_ACCESS_CODE:'El código no es válido o ya venció. Pide uno nuevo a la clínica.'});
+Object.assign(copy.en,{originCenter:'Originating centre',staffFileLimits:'PDF, PNG, JPG or MP4 · up to 4 MB · an X-ray must be PNG or JPG · fictional documents only.',uploadExternal:'Upload external exam',uploadExternalHint:'The exam is recorded as external, with the centre that issued it. This profile does not record internal exams.',chooseUploadPatient:'Search the patient and choose “Upload exam”.',uploadFor:'Upload exam',uploadedFor:'Exam uploaded for',CENTER_REQUIRED:'Enter the originating centre of the external exam.',XRAY_IMAGE_REQUIRED:'An X-ray must be a PNG or JPG image.',PATIENT_REQUIRED:'Choose the exam patient.',staffUploaded:'Exam uploaded. The patient’s assigned clinician will see it.',uploadInternal:'Upload own exam (internal)',uploadInternalHint:'Exam performed at this clinic (for example, your kinesiology assessment) for one of your linked patients.',noLinkedPatients:'You have no linked patients yet.',clinicianUploaded:'Internal exam uploaded. It now appears in your file list.',accessCodeLabel:'Registered by the clinic? Sign in with your access code',accessCodeEnter:'Sign in with code',issueCode:'Access code',accessCodeOnce:'Patient access code. It is shown only once: hand it over now. Issuing another one invalidates it.',accessCodeExpires:'Expires',INVALID_ACCESS_CODE:'The code is invalid or has expired. Ask the clinic for a new one.'});
 
 let staffPatients=[], staffClinicians=[], staffLinks=[], staffQuery='', uploadTarget=null, staffUploadKey='', recentUploads=[];
 // Lo que cada rol puede cargar desde la interfaz (el backend lo vuelve a exigir).
 const UPLOAD_ORIGIN={operator:'external',clinician:'internal'};
-let clinicianPatients=[];
+let clinicianPatients=[], issuedCode=null;
 const isRole=role=>me&&me.role===role;
 const clinicianName=id=>{const c=staffClinicians.find(x=>x.clinician_id===id);return c?(c.first_name+' '+c.last_name).trim():id;};
 
@@ -84,7 +84,7 @@ function renderPatientResults(){
  for(const p of staffPatients){
   const row=el('article',undefined,'staff-row');row.dataset.patientId=p.patient_id;
   row.append(el('strong',p.first_name+' '+p.last_name),el('small',p.patient_id+' · '+(p.linked_clinician_ids.length?t('linkedTo')+': '+p.linked_clinician_ids.map(clinicianName).join(', '):t('notLinked'))));
-  if(isRole('admin'))row.append(...assignControls(p));
+  if(isRole('admin')){row.append(...assignControls(p),codeButton(p));if(issuedCode&&issuedCode.patient_id===p.patient_id)row.append(codeBox());}
   if(typeof staffRowActions==='function')row.append(...staffRowActions(p));
   list.append(row);
  }
@@ -101,13 +101,24 @@ function assignControls(p){
  return [select,button];
 }
 
+function codeButton(p){
+ const b=el('button',t('issueCode'));
+ b.onclick=()=>perform(b,async()=>{issuedCode=await api('/api/v1/patients/'+encodeURIComponent(p.patient_id)+'/access-code',{method:'POST'});render();});
+ return b;
+}
+function codeBox(){
+ const box=el('div',undefined,'note');box.style.flexBasis='100%';
+ box.append(el('p',t('accessCodeOnce')),el('div',issuedCode.access_code,'secret'),el('small',t('accessCodeExpires')+': '+date(issuedCode.expires_at)));
+ return box;
+}
+
 function renderLinks(){
  const list=$('links-list');list.replaceChildren();
  if(!staffLinks.length){list.append(el('p',t('noLinks'),'muted'));return;}
  for(const l of staffLinks){const row=el('article',undefined,'staff-row');row.append(el('strong',l.patient_id+' → '+clinicianName(l.clinician_id)),el('span',t('linkState_'+l.state),'badge'),el('small',(l.clinic_id||'')+(l.created_at?' · '+date(l.created_at):'')));list.append(row);}
 }
 
-$('patient-search-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{staffQuery=$('ps-query').value.trim();await searchPatients();render();});};
+$('patient-search-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{issuedCode=null;staffQuery=$('ps-query').value.trim();await searchPatients();render();});};
 $('patient-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
  const body={patient_id:$('np-id').value.trim()||'pac_'+crypto.randomUUID().replace(/-/g,'').slice(0,10),first_name:$('np-first').value.trim(),last_name:$('np-last').value.trim()};
  if($('np-document').value.trim())body.document_id=$('np-document').value.trim();
@@ -118,7 +129,11 @@ $('patient-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
  if(typeof afterPatientCreated==='function')afterPatientCreated(created);});};
 
 // Al salir no quedan datos de pacientes del perfil anterior en pantalla.
-$('logout').addEventListener('click',()=>{clinicianPatients=[];staffPatients=[];staffClinicians=[];staffLinks=[];staffQuery='';uploadTarget=null;staffUploadKey='';recentUploads=[];$('staff-upload-form').reset();$('staff-uploads').replaceChildren();$('ps-query').value='';$('patient-form').reset();$('patient-results').replaceChildren();$('links-list').replaceChildren();});
+$('code-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+ const result=await api('/api/session/access-code',{method:'POST',body:JSON.stringify({access_code:$('access-code').value.trim()})});
+ $('code-form').reset();token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();});};
+
+$('logout').addEventListener('click',()=>{clinicianPatients=[];issuedCode=null;$('code-form').reset();staffPatients=[];staffClinicians=[];staffLinks=[];staffQuery='';uploadTarget=null;staffUploadKey='';recentUploads=[];$('staff-upload-form').reset();$('staff-uploads').replaceChildren();$('ps-query').value='';$('patient-form').reset();$('patient-results').replaceChildren();$('links-list').replaceChildren();});
 $('enter-admin').onclick=e=>enterDemo('admin',e.currentTarget);
 $('enter-operator').onclick=e=>enterDemo('operator',e.currentTarget);
 

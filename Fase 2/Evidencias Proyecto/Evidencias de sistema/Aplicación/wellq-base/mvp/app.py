@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
+import secrets
 import json
 import mimetypes
 import re
@@ -20,10 +21,10 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, now_string
-from .models import (ActionInput, CreateCareTeamLink, CreateExam, CreateExamDocumentV2, CreatePatient,
-                     Login, DemoProfile, DocumentReview)
+from .models import (AccessCodeLogin, ActionInput, CreateCareTeamLink, CreateExam, CreateExamDocumentV2,
+                     CreatePatient, Login, DemoProfile, DocumentReview)
 from pydantic import ValidationError
-from .security import PERMISSIONS, check_password, subject_from_token, token_for
+from .security import PERMISSIONS, check_password, hash_password, subject_from_token, token_for
 from .settings import Settings
 from .documents import MAX_FILE_BYTES, validate_document
 from .range_review import read_ranges, synthetic_pdf
@@ -141,17 +142,42 @@ def create_app(settings=None):
         request.app.state.mongo.admin.command('ping')
         return {'status': 'ok', 'database': 'MongoDB', 'synthetic_only': True, 'version': '0.2.0'}
 
-    @app.post('/api/session')
-    def login(body: Login, request: Request):
+    def limit_attempts(request):
         ip = request.client.host
         with attempt_lock:
             window = [t for t in attempts.get(ip, []) if monotonic() - t < 60]
             if len(window) >= 15:
                 fail('TOO_MANY_ATTEMPTS', 429)
             attempts[ip] = window + [monotonic()]
+
+    @app.post('/api/session')
+    def login(body: Login, request: Request):
+        limit_attempts(request)
         user = request.app.state.db.users.find_one({'email_norm': body.email.casefold(), 'state': 'active'})
         if not user or not check_password(body.password, user['password_hash']):
             fail('INVALID_CREDENTIALS', 401)
+        return {'access_token': token_for(user, settings.jwt_secret), 'token_type': 'bearer'}
+
+    ACCESS_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # sin 0/O/1/I para dictarlo sin errores
+    ACCESS_CODE_HOURS = 24
+
+    def access_code_digest(code):
+        return sha256(code.strip().upper().encode()).hexdigest()
+
+    @app.post('/api/session/access-code')
+    def login_with_access_code(body: AccessCodeLogin, request: Request):
+        """Ingreso de paciente con código temporal emitido por la administración (demo)."""
+        limit_attempts(request)
+        db = request.app.state.db
+        user = db.users.find_one({'access_code_digest': access_code_digest(body.access_code),
+                                  'state': 'active', 'roles': ['patient']})
+        valid = bool(user) and user.get('access_code_expires_at', '') > now_string()
+        db.security_events.insert_one({'client_id': user['client_id'] if user else 'unknown',
+            'actor_id': user['_id'] if user else 'anonymous', 'action': 'login_access_code',
+            'occurred_at': now_string(), 'origin': request.client.host,
+            'result': 'success' if valid else 'denied'})  # nunca se registra el código
+        if not valid:
+            fail('INVALID_ACCESS_CODE', 401)
         return {'access_token': token_for(user, settings.jwt_secret), 'token_type': 'bearer'}
 
     @app.post('/api/demo/session')
@@ -417,6 +443,38 @@ def create_app(settings=None):
             fail('LINK_ALREADY_EXISTS', 409)
         staff_event(db, ctx, 'assign_care_team', identifier)
         return public_link(link)
+
+    @app.post('/api/v1/patients/{patient_id}/access-code', status_code=201)
+    def issue_access_code(patient_id: str, request: Request, user=Depends(current_user)):
+        """Crea (o reutiliza) la cuenta de paciente y emite un código temporal de ingreso.
+
+        El código se muestra UNA sola vez en esta respuesta; en la BD solo queda su
+        digest SHA-256 (es aleatorio de 80 bits, así que no hace falta un hash lento).
+        Emitir uno nuevo invalida el anterior.
+        """
+        ctx = staff_access(request, user, 'user:manage')
+        db = request.app.state.db
+        patient = db.patients.find_one({'client_id': ctx.client_id, 'patient_id': patient_id, 'state': 'active'})
+        if not patient:
+            fail('PATIENT_NOT_FOUND', 404)
+        code = '-'.join(''.join(secrets.choice(ACCESS_CODE_ALPHABET) for _ in range(4)) for _ in range(4))
+        expires = (datetime.now(timezone.utc) + timedelta(hours=ACCESS_CODE_HOURS)).isoformat()
+        access = {'access_code_digest': access_code_digest(code), 'access_code_expires_at': expires,
+                  'access_code_issued_by': ctx.actor_id, 'updated_at': now_string()}
+        account = db.users.find_one({'client_id': ctx.client_id, 'roles': ['patient'],
+                                     'subject.kind': 'patient', 'subject.id': patient_id})
+        if account:
+            db.users.update_one({'_id': account['_id'], 'client_id': ctx.client_id}, {'$set': access})
+        else:
+            email = f'{patient_id}.{ctx.client_id}@acceso.wellq.test'.lower()
+            db.users.insert_one({'_id': 'user_patient_' + uuid4().hex, 'client_id': ctx.client_id,
+                'email': email, 'email_norm': email,
+                'password_hash': hash_password(secrets.token_urlsafe(32)),  # sin clave utilizable
+                'roles': ['patient'], 'state': 'active', 'first_name': patient['first_name'],
+                'last_name': patient['last_name'], 'subject': {'kind': 'patient', 'id': patient_id},
+                'created_at': now_string(), **access})
+        staff_event(db, ctx, 'issue_access_code', patient_id)
+        return {'patient_id': patient_id, 'access_code': code, 'expires_at': expires, 'synthetic_only': True}
 
     @app.get('/api/v1/clinicians')
     def list_clinicians(request: Request, user=Depends(current_user)):

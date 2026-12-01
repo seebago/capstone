@@ -137,3 +137,8 @@ class CreateExamDocumentV2(StrictModel):
         if self.origin == 'internal' and self.origin_center:
             raise ValueError('origin_center is only valid when origin is external')
         return self
+
+
+class AccessCodeLogin(StrictModel):
+    """Ingreso de un paciente con el código temporal que le entregó la administración."""
+    access_code: str = Field(min_length=19, max_length=19, pattern=r'^[A-Za-z2-9]{4}(-[A-Za-z2-9]{4}){3}$')
