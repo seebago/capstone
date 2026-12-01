@@ -854,6 +854,8 @@ Objetivo: tener la rama `feature/patients-care-team-contract-2026-11-30` en una 
 
 No se borró nada. Antes de presentar conviene decidir si se limpia la base.
 
+**Actualización 1-12 (noche): base limpiada.** Vicente borró la base `wellq_demo_preview` en Atlas; se comprobó desde la API pública que ya no existía (login demo → 403 `DEMO_PROFILE_UNAVAILABLE`). Se redesplegó el mismo commit `8d34bb6` para resembrar. Verificado: los cuatro roles entran; admin ve solo `patient_alpha` y `patient_alpha_unlinked`, con un único vínculo (`patient_alpha` → `clinician_alpha`); el profesional y la paciente tienen 0 documentos.
+
 No se hizo merge a `main` ni a `develop`, y `wellq-mvp` (octubre) no se tocó; su `/api/health` sigue respondiendo 200.
 
 **Corrección de fechas:** las dos entradas anteriores fechadas "7 de diciembre" corresponden en realidad a trabajo anterior a hoy (1-12, según los logs de Vercel); se dejan tal cual para no reescribir historia.
