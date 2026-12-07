@@ -51,7 +51,14 @@ Object.assign(copy.es,{
   verifyPhoneBtn:'Verificar número',changePhoneBtn:'Cambiar número',emailLabel:'Correo electrónico',passwordLabel:'Contraseña',
   createPasswordLabel:'Crea tu contraseña (mínimo 4 caracteres)',activateAndEnter:'Activar cuenta e iniciar sesión',
   patientStatusRegistered:'Número verificado · cuenta registrada. Ingresa tu contraseña para continuar.',
-  patientStatusInvited:'Número invitado por la clínica · crea tu contraseña para activar tu acceso.',
+  patientStatusInvited:'Código verificado · crea tu contraseña para activar tu acceso.',
+  enterInvitationHint:'Tu número está invitado. Ingresa el código de invitación de 2 horas entregado por la clínica.',
+  invitationCodeLabel:'Código de invitación',verifyInvitationBtn:'Verificar código',
+  INVALID_INVITATION_CODE:'El código de invitación es incorrecto o ya fue utilizado.',
+  INVITATION_CODE_EXPIRED:'El código de invitación caducó (dura 2 horas). Solicita uno nuevo a la clínica.',
+  PHONE_REQUIRED:'El paciente debe tener un número de teléfono registrado para generar un código de invitación.',
+  issueInvitationBtn:'Código invitación (2h)',invitationCodeGenerated:'Código de invitación generado (válido por 2 horas)',
+  invitationExpires2h:'Válido por 2 horas · vence',
   staffLoginSubtitle_clinician:'Acceso para Médico con correo y contraseña.',
   staffLoginSubtitle_admin:'Acceso para Administrador con correo y contraseña.',
   staffLoginSubtitle_operator:'Acceso para Operador con correo y contraseña.',
@@ -60,7 +67,30 @@ Object.assign(copy.es,{
   ACCOUNT_BLOCKED:'Esta cuenta se encuentra bloqueada. Contacta a administración.',
   PASSWORD_NOT_SET:'Debes crear tu contraseña primero para activar esta cuenta.',
   PHONE_ALREADY_EXISTS:'Ya existe un usuario registrado con ese número de teléfono.',
-  profileMenu:'Perfil',signOut:'Cerrar sesión',lblName:'Nombre',lblAge:'Edad',yearsOld:'años',notRegistered:'No registrada'
+  profileMenu:'Perfil',signOut:'Cerrar sesión',lblName:'Nombre',lblAge:'Edad',yearsOld:'años',notRegistered:'No registrada',
+  backToRoles:'← Volver a perfiles',
+  roleLoginTitle_patient:'Acceso Paciente',roleLoginTitle_clinician:'Acceso Profesional',
+  roleLoginTitle_admin:'Acceso Administración',roleLoginTitle_operator:'Acceso Operador',
+  registerPanelTitle:'Panel de registro',registerPanelHint:'Registra un nuevo paciente, médico u operador. Toda alta queda guardada en MongoDB y auditoría.',
+  birthDateLabel:'Fecha de nacimiento (opcional)',initialPasswordLabel:'Contraseña inicial (mín. 6)',specialtyLabel:'Especialidad (opcional)',
+  createClinicianBtn:'Registrar médico',createOperatorBtn:'Registrar operador',
+  clinicianCreated:'Médico registrado con acceso JWT y guardado en auditoría.',
+  operatorCreated:'Operador registrado con acceso JWT y guardado en auditoría.',
+  EMAIL_ALREADY_EXISTS:'Ya existe una cuenta registrada con ese correo electrónico.',
+  CLINICIAN_ALREADY_EXISTS:'Ya existe un médico con ese identificador en esta clínica.',
+  OPERATOR_NOT_FOUND:'El operador no existe en esta clínica.',
+  operatorsHeading:'Operadores',searchOperatorsLabel:'Buscar operador por nombre, ID o correo',
+  noOperators:'No hay operadores que coincidan en esta clínica.',colOperator:'Operador',
+  clinicianUpdated:'Datos del médico actualizados y registrados en auditoría.',
+  clinicianBlocked:'Médico bloqueado y registrado en auditoría.',
+  clinicianUnblocked:'Médico desbloqueado y registrado en auditoría.',
+  clinicianDeleted:'Médico ocultado de la vista (conservado en base de datos y registrado en auditoría).',
+  confirmSoftDeleteClinician:'¿Ocultar este médico del sistema? Su información permanecerá guardada en MongoDB y la acción quedará en auditoría.',
+  operatorUpdated:'Datos del operador actualizados y registrados en auditoría.',
+  operatorBlocked:'Operador bloqueado y registrado en auditoría.',
+  operatorUnblocked:'Operador desbloqueado y registrado en auditoría.',
+  operatorDeleted:'Operador ocultado de la vista (conservado en base de datos y registrado en auditoría).',
+  confirmSoftDeleteOperator:'¿Ocultar este operador del sistema? Su información permanecerá guardada en MongoDB y la acción quedará en auditoría.'
 });
 
 Object.assign(copy.en,{
@@ -114,7 +144,14 @@ Object.assign(copy.en,{
   verifyPhoneBtn:'Verify number',changePhoneBtn:'Change number',emailLabel:'Email address',passwordLabel:'Password',
   createPasswordLabel:'Create your password (min. 4 characters)',activateAndEnter:'Activate account & sign in',
   patientStatusRegistered:'Number verified · registered account. Enter your password to continue.',
-  patientStatusInvited:'Number invited by the clinic · create your password to activate access.',
+  patientStatusInvited:'Code verified · create your password to activate access.',
+  enterInvitationHint:'Your number is invited. Enter the 2-hour invitation code provided by the clinic.',
+  invitationCodeLabel:'Invitation code',verifyInvitationBtn:'Verify code',
+  INVALID_INVITATION_CODE:'The invitation code is invalid or has already been used.',
+  INVITATION_CODE_EXPIRED:'The invitation code has expired (valid for 2 hours). Ask the clinic for a new one.',
+  PHONE_REQUIRED:'The patient must have a registered phone number to issue an invitation code.',
+  issueInvitationBtn:'Invitation code (2h)',invitationCodeGenerated:'Invitation code generated (valid for 2 hours)',
+  invitationExpires2h:'Valid for 2 hours · expires',
   staffLoginSubtitle_clinician:'Clinician sign-in with email and password.',
   staffLoginSubtitle_admin:'Administrator sign-in with email and password.',
   staffLoginSubtitle_operator:'Operator sign-in with email and password.',
@@ -123,18 +160,43 @@ Object.assign(copy.en,{
   ACCOUNT_BLOCKED:'This account is blocked. Please contact administration.',
   PASSWORD_NOT_SET:'You must create your password first to activate this account.',
   PHONE_ALREADY_EXISTS:'A user is already registered with that phone number.',
-  profileMenu:'Profile',signOut:'Sign out',lblName:'Name',lblAge:'Age',yearsOld:'years',notRegistered:'Not recorded'
+  profileMenu:'Profile',signOut:'Sign out',lblName:'Name',lblAge:'Age',yearsOld:'years',notRegistered:'Not recorded',
+  backToRoles:'← Back to profiles',
+  roleLoginTitle_patient:'Patient Sign In',roleLoginTitle_clinician:'Clinician Sign In',
+  roleLoginTitle_admin:'Admin Sign In',roleLoginTitle_operator:'Operator Sign In',
+  registerPanelTitle:'Registration panel',registerPanelHint:'Register a new patient, clinician or operator. Every registration is stored in MongoDB and audited.',
+  birthDateLabel:'Date of birth (optional)',initialPasswordLabel:'Initial password (min. 6)',specialtyLabel:'Specialty (optional)',
+  createClinicianBtn:'Register clinician',createOperatorBtn:'Register operator',
+  clinicianCreated:'Clinician registered with JWT access and logged in audit.',
+  operatorCreated:'Operator registered with JWT access and logged in audit.',
+  EMAIL_ALREADY_EXISTS:'An account is already registered with that email address.',
+  CLINICIAN_ALREADY_EXISTS:'A clinician with that identifier already exists in this clinic.',
+  OPERATOR_NOT_FOUND:'The operator does not exist in this clinic.',
+  operatorsHeading:'Operators',searchOperatorsLabel:'Search operator by name, ID or email',
+  noOperators:'No matching operators in this clinic.',colOperator:'Operator',
+  clinicianUpdated:'Clinician details updated and recorded in audit.',
+  clinicianBlocked:'Clinician blocked and recorded in audit.',
+  clinicianUnblocked:'Clinician unblocked and recorded in audit.',
+  clinicianDeleted:'Clinician hidden from view (preserved in database and recorded in audit).',
+  confirmSoftDeleteClinician:'Hide this clinician from the interface? Their record will remain in MongoDB and the action will be logged in audit.',
+  operatorUpdated:'Operator details updated and recorded in audit.',
+  operatorBlocked:'Operator blocked and recorded in audit.',
+  operatorUnblocked:'Operator unblocked and recorded in audit.',
+  operatorDeleted:'Operator hidden from view (preserved in database and recorded in audit).',
+  confirmSoftDeleteOperator:'Hide this operator from the interface? Their record will remain in MongoDB and the action will be logged in audit.'
 });
 
-let staffPatients=[], staffClinicians=[], staffLinks=[], staffQuery='', uploadTarget=null, staffUploadKey='', recentUploads=[];
+let staffPatients=[], staffClinicians=[], staffOperators=[], staffLinks=[], staffQuery='', uploadTarget=null, staffUploadKey='', recentUploads=[];
 // Lo que cada rol puede cargar desde la interfaz (el backend lo vuelve a exigir).
 const UPLOAD_ORIGIN={operator:'external',clinician:'internal'};
-let clinicianPatients=[], issuedCode=null;
+let clinicianPatients=[], issuedCode=null, issuedInvitation=null;
 let clinicianTab='exams', selectedClinicianPatient=null, clinicianPatientQuery='';
 let operatorTab='upload';
-let adminTab='patients', adminClinicianQuery='';
+let adminTab='patients', adminClinicianQuery='', adminOperatorQuery='';
 let expandedAdminPatients=new Set(), editingAdminPatientId=null;
-let expandedAdminClinicians=new Set(), expandedAdminLinks=new Set();
+let expandedAdminClinicians=new Set(), editingAdminClinicianId=null;
+let expandedAdminOperators=new Set(), editingAdminOperatorId=null;
+let expandedAdminLinks=new Set();
 
 const isRole=role=>me&&me.role===role;
 const clinicianName=id=>{const c=staffClinicians.find(x=>x.clinician_id===id);return c?(c.first_name+' '+c.last_name).trim():id;};
@@ -156,14 +218,21 @@ async function loadStaff(){
   if(uploadTarget&&!staffPatients.some(p=>p.patient_id===uploadTarget.patient_id))uploadTarget=null;
   if(isRole('admin')){
     staffClinicians=(await api('/api/v1/clinicians')).results;
+    staffOperators=(await api('/api/v1/operators')).results;
     staffLinks=(await api('/api/v1/care-team-links')).results;
   }
 }
 
 function sidebarConfigForRole(){
-  if(isRole('clinician'))return {title:'clinicianMenu',active:clinicianTab,onSelect:id=>{clinicianTab=id;clearNotice();render();},items:[{id:'exams',icon:'📄',label:'exams'},{id:'patients',icon:'👥',label:'patientsHeading'}]};
+  if(isRole('clinician'))return {title:'clinicianMenu',active:clinicianTab,onSelect:id=>{
+    if(id==='upload'){openClinicianUploadDialog();return;}
+    clinicianTab=id;clearNotice();render();
+  },items:[{id:'exams',icon:'📄',label:'exams'},{id:'patients',icon:'👥',label:'patientsHeading'},{id:'upload',icon:'📤',label:'upload'}]};
   if(isRole('operator'))return {title:'operatorMenu',active:operatorTab,onSelect:id=>{operatorTab=id;clearNotice();render();},items:[{id:'upload',icon:'📤',label:'uploadExamsHeading'},{id:'patients',icon:'👥',label:'patientsHeading'}]};
-  if(isRole('admin'))return {title:'adminMenu',active:adminTab,onSelect:id=>{adminTab=id;clearNotice();render();},items:[{id:'patients',icon:'👥',label:'patientsHeading'},{id:'clinicians',icon:'🩺',label:'cliniciansHeading'},{id:'links',icon:'🔗',label:'linksHeading'}]};
+  if(isRole('admin'))return {title:'adminMenu',active:adminTab,onSelect:id=>{
+    if(id==='register'){openRegisterDialog();return;}
+    adminTab=id;clearNotice();render();
+  },items:[{id:'patients',icon:'👥',label:'patientsHeading'},{id:'clinicians',icon:'🩺',label:'cliniciansHeading'},{id:'operators',icon:'📋',label:'operatorsHeading'},{id:'links',icon:'🔗',label:'linksHeading'},{id:'register',icon:'➕',label:'registerPanelTitle'}]};
   return null;
 }
 
@@ -287,13 +356,12 @@ function renderStaff(){
     heading.textContent=t(inPatients?'patientsHeading':'exams');
     $('role-hint').textContent=t(inPatients?'clinicianPatientsHint':'clinicianDelivery');
     $('patient-search').hidden=true;
-    $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-links').hidden=true;
-    $('staff-workspace').hidden=inPatients;
+    $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-operators').hidden=$('admin-links').hidden=true;
+    $('staff-workspace').hidden=true;
     document.querySelector('.documents-panel').hidden=inPatients;
     $('structured-workspace').hidden=inPatients;
     renderSelectedPatientBanner();
     renderClinicianPatients();
-    if(!inPatients)renderStaffUpload();
     return;
   }
   $('clinician-patients-panel').hidden=true;
@@ -303,23 +371,26 @@ function renderStaff(){
     heading.textContent=t(inUpload?'uploadExamsHeading':'patientsHeading');
     $('role-hint').textContent=t('operatorDelivery');
     $('staff-workspace').hidden=false;
-    $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-links').hidden=true;
+    $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-operators').hidden=$('admin-links').hidden=true;
     $('staff-upload').hidden=!inUpload;
     $('patient-search').hidden=inUpload;
     if(inUpload)renderStaffUpload();else renderOperatorPatients();
     return;
   }
   if(isRole('admin')){
-    heading.textContent=t(adminTab==='clinicians'?'cliniciansHeading':adminTab==='links'?'linksHeading':'patientsHeading');
+    const headingKey=adminTab==='clinicians'?'cliniciansHeading':adminTab==='operators'?'operatorsHeading':adminTab==='links'?'linksHeading':'patientsHeading';
+    heading.textContent=t(headingKey);
     $('role-hint').textContent=t('adminDelivery');
     $('staff-workspace').hidden=false;
     $('staff-upload').hidden=true;
-    $('admin-create').hidden=adminTab!=='patients';
+    $('admin-create').hidden=true;
     $('patient-search').hidden=adminTab!=='patients';
     $('admin-clinicians').hidden=adminTab!=='clinicians';
+    $('admin-operators').hidden=adminTab!=='operators';
     $('admin-links').hidden=adminTab!=='links';
     if(adminTab==='patients')renderAdminPatientsTable();
     else if(adminTab==='clinicians')renderAdminCliniciansTable();
+    else if(adminTab==='operators')renderAdminOperatorsTable();
     else if(adminTab==='links')renderAdminLinksTable();
     return;
   }
@@ -459,9 +530,11 @@ function renderAdminPatientsTable(){
         });
       };
       actions.append(editBtn,blockBtn,delBtn);
-      if(!blocked)actions.append(codeButton(p));
+      if(!blocked&&(p.contact_phone||(p.contact&&p.contact.phone))){
+        actions.append(invitationCodeButton(p));
+      }
       box.append(actions);
-      if(issuedCode&&issuedCode.patient_id===p.patient_id)box.append(codeBox());
+      if(issuedInvitation&&issuedInvitation.patient_id===p.patient_id)box.append(invitationCodeBox(issuedInvitation));
       td.append(box);detailTr.append(td);tbody.append(detailTr);
     }
   }
@@ -480,24 +553,29 @@ function renderAdminCliniciansTable(){
   const wrap=el('div',undefined,'table-scroll');
   const table=el('table',undefined,'expandable-table');
   const thead=el('thead'),hr=el('tr');
-  [t('colClinician'),t('colIdRut'),t('colClinic'),t('colPatientsCount'),t('colDetail')].forEach(h=>hr.append(el('th',h)));
+  [t('colClinician'),t('colIdRut'),t('colState'),t('colPatientsCount'),t('colDetail')].forEach(h=>hr.append(el('th',h)));
   thead.append(hr);table.append(thead);
   const tbody=el('tbody');
   for(const c of matches){
     const open=expandedAdminClinicians.has(c.clinician_id);
+    const blocked=c.state==='blocked';
     const assigned=staffLinks.filter(l=>l.clinician_id===c.clinician_id&&l.state==='active');
     const tr=el('tr',undefined,'summary-row'+(open?' expanded':''));
     const tdName=el('td');tdName.append(el('strong',(c.first_name+' '+c.last_name).trim()));
     const tdId=el('td',c.clinician_id);
-    const tdClinic=el('td',c.clinic_id||'—');
+    const tdState=el('td');tdState.append(el('span',t(blocked?'stateBlocked':'stateActive'),'badge '+(blocked?'state-blocked':'state-active')));
     const tdCount=el('td');tdCount.append(el('span',String(assigned.length),'badge'));
     const tdToggle=el('td');
     const toggleBtn=el('button',open?'▼':'▶','quiet toggle-row-btn');toggleBtn.type='button';
-    const toggle=()=>{if(open)expandedAdminClinicians.delete(c.clinician_id);else expandedAdminClinicians.add(c.clinician_id);renderAdminCliniciansTable();};
+    const toggle=()=>{
+      if(open){expandedAdminClinicians.delete(c.clinician_id);if(editingAdminClinicianId===c.clinician_id)editingAdminClinicianId=null;}
+      else expandedAdminClinicians.add(c.clinician_id);
+      renderAdminCliniciansTable();
+    };
     toggleBtn.onclick=e=>{e.stopPropagation();toggle();};
     tr.onclick=toggle;
     tdToggle.append(toggleBtn);
-    tr.append(tdName,tdId,tdClinic,tdCount,tdToggle);
+    tr.append(tdName,tdId,tdState,tdCount,tdToggle);
     tbody.append(tr);
 
     if(open){
@@ -511,9 +589,150 @@ function renderAdminCliniciansTable(){
         [t('lblClinic'),c.clinic_id||''],
         [t('lblSpecialties'),(c.specialties&&c.specialties.length)?c.specialties.join(', '):''],
         [t('lblValidated'),c.validated?t('yesLabel'):t('noLabel')],
-        [t('colState'),t(c.state==='active'?'stateActive':'stateBlocked')],
+        [t('colState'),t(blocked?'stateBlocked':'stateActive')],
         [t('lblAssignedPatients'),assigned.length?assigned.map(l=>patientNameById(l.patient_id)+' ('+l.patient_id+')').join(', '):t('noneLabel')]
       ]));
+
+      if(editingAdminClinicianId===c.clinician_id){
+        const form=el('form',undefined,'inline-edit-form form-grid');
+        const fFirst=el('div'),iFirst=el('input');iFirst.required=true;iFirst.maxLength=80;iFirst.value=c.first_name||'';
+        fFirst.append(el('label',t('firstName')),iFirst);
+        const fLast=el('div'),iLast=el('input');iLast.required=true;iLast.maxLength=80;iLast.value=c.last_name||'';
+        fLast.append(el('label',t('lastName')),iLast);
+        const fMail=el('div'),iMail=el('input');iMail.type='email';iMail.maxLength=150;iMail.value=c.contact_email||'';
+        fMail.append(el('label',t('emailLabel')),iMail);
+        const fSpec=el('div'),iSpec=el('input');iSpec.maxLength=80;iSpec.value=(c.specialties&&c.specialties[0])||'';
+        fSpec.append(el('label',t('specialtyLabel')),iSpec);
+        const fActions=el('div',undefined,'actions full-span');
+        const saveBtn=el('button',t('btnSaveChanges'),'primary');saveBtn.type='submit';
+        const cancelBtn=el('button',t('btnCancel'),'quiet');cancelBtn.type='button';
+        cancelBtn.onclick=()=>{editingAdminClinicianId=null;renderAdminCliniciansTable();};
+        fActions.append(saveBtn,cancelBtn);
+        form.append(fFirst,fLast,fMail,fSpec,fActions);
+        form.onsubmit=e=>{e.preventDefault();perform(saveBtn,async()=>{
+          const body={first_name:iFirst.value.trim(),last_name:iLast.value.trim(),contact_email:iMail.value.trim()||null,specialty:iSpec.value.trim()||null};
+          await api('/api/v1/clinicians/'+encodeURIComponent(c.clinician_id),{method:'PATCH',body:JSON.stringify(body)});
+          editingAdminClinicianId=null;await loadStaff();render();notify(t('clinicianUpdated'));
+        });};
+        box.append(form);
+      }
+
+      const actions=el('div',undefined,'actions admin-patient-actions');
+      const editBtn=el('button','✏️ '+t('btnEdit'));editBtn.type='button';
+      editBtn.onclick=()=>{editingAdminClinicianId=editingAdminClinicianId===c.clinician_id?null:c.clinician_id;renderAdminCliniciansTable();};
+      const blockBtn=el('button',(blocked?'🔓 '+t('btnUnblock'):'🔒 '+t('btnBlock')),blocked?'':'warn-btn');blockBtn.type='button';
+      blockBtn.onclick=()=>perform(blockBtn,async()=>{
+        await api('/api/v1/clinicians/'+encodeURIComponent(c.clinician_id)+'/block',{method:'PATCH',body:JSON.stringify({blocked:!blocked})});
+        await loadStaff();render();notify(t(blocked?'clinicianUnblocked':'clinicianBlocked'));
+      });
+      const delBtn=el('button','🗑️ '+t('btnDelete'),'danger');delBtn.type='button';
+      delBtn.onclick=()=>{
+        if(!window.confirm(t('confirmSoftDeleteClinician')))return;
+        perform(delBtn,async()=>{
+          await api('/api/v1/clinicians/'+encodeURIComponent(c.clinician_id),{method:'DELETE'});
+          expandedAdminClinicians.delete(c.clinician_id);
+          if(editingAdminClinicianId===c.clinician_id)editingAdminClinicianId=null;
+          await loadStaff();render();notify(t('clinicianDeleted'));
+        });
+      };
+      actions.append(editBtn,blockBtn,delBtn);
+      box.append(actions);
+      td.append(box);detailTr.append(td);tbody.append(detailTr);
+    }
+  }
+  table.append(tbody);wrap.append(table);list.append(wrap);
+}
+
+function renderAdminOperatorsTable(){
+  const list=$('operators-list');list.replaceChildren();
+  const q=adminOperatorQuery.toLocaleLowerCase(lang);
+  const matches=staffOperators.filter(o=>{
+    if(!q)return true;
+    return [o.first_name,o.last_name,o.operator_id,o.email||''].join(' ').toLocaleLowerCase(lang).includes(q);
+  });
+  $('admin-operators-count').textContent=String(matches.length);
+  if(!matches.length){list.append(el('p',t('noOperators'),'muted'));return;}
+  const wrap=el('div',undefined,'table-scroll');
+  const table=el('table',undefined,'expandable-table');
+  const thead=el('thead'),hr=el('tr');
+  [t('colOperator'),t('colIdRut'),t('lblEmail'),t('colState'),t('colDetail')].forEach(h=>hr.append(el('th',h)));
+  thead.append(hr);table.append(thead);
+  const tbody=el('tbody');
+  for(const o of matches){
+    const open=expandedAdminOperators.has(o.operator_id);
+    const blocked=o.state==='blocked';
+    const tr=el('tr',undefined,'summary-row'+(open?' expanded':''));
+    const tdName=el('td');tdName.append(el('strong',(o.first_name+' '+o.last_name).trim()));
+    const tdId=el('td',o.operator_id);
+    const tdEmail=el('td',o.email||'—');
+    const tdState=el('td');tdState.append(el('span',t(blocked?'stateBlocked':'stateActive'),'badge '+(blocked?'state-blocked':'state-active')));
+    const tdToggle=el('td');
+    const toggleBtn=el('button',open?'▼':'▶','quiet toggle-row-btn');toggleBtn.type='button';
+    const toggle=()=>{
+      if(open){expandedAdminOperators.delete(o.operator_id);if(editingAdminOperatorId===o.operator_id)editingAdminOperatorId=null;}
+      else expandedAdminOperators.add(o.operator_id);
+      renderAdminOperatorsTable();
+    };
+    toggleBtn.onclick=e=>{e.stopPropagation();toggle();};
+    tr.onclick=toggle;
+    tdToggle.append(toggleBtn);
+    tr.append(tdName,tdId,tdEmail,tdState,tdToggle);
+    tbody.append(tr);
+
+    if(open){
+      const detailTr=el('tr',undefined,'detail-row');
+      const td=el('td');td.colSpan=5;
+      const box=el('div',undefined,'expand-panel');
+      box.append(detailPairs([
+        [t('colOperator'),(o.first_name+' '+o.last_name).trim()],
+        ['ID',o.operator_id],
+        [t('lblEmail'),o.email||''],
+        [t('colState'),t(blocked?'stateBlocked':'stateActive')],
+        [t('lblCreated'),o.created_at?date(o.created_at):'']
+      ]));
+
+      if(editingAdminOperatorId===o.operator_id){
+        const form=el('form',undefined,'inline-edit-form form-grid');
+        const fFirst=el('div'),iFirst=el('input');iFirst.required=true;iFirst.maxLength=80;iFirst.value=o.first_name||'';
+        fFirst.append(el('label',t('firstName')),iFirst);
+        const fLast=el('div'),iLast=el('input');iLast.required=true;iLast.maxLength=80;iLast.value=o.last_name||'';
+        fLast.append(el('label',t('lastName')),iLast);
+        const fMail=el('div'),iMail=el('input');iMail.type='email';iMail.required=true;iMail.maxLength=150;iMail.value=o.email||'';
+        fMail.append(el('label',t('emailLabel')),iMail);
+        const fActions=el('div',undefined,'actions full-span');
+        const saveBtn=el('button',t('btnSaveChanges'),'primary');saveBtn.type='submit';
+        const cancelBtn=el('button',t('btnCancel'),'quiet');cancelBtn.type='button';
+        cancelBtn.onclick=()=>{editingAdminOperatorId=null;renderAdminOperatorsTable();};
+        fActions.append(saveBtn,cancelBtn);
+        form.append(fFirst,fLast,fMail,fActions);
+        form.onsubmit=e=>{e.preventDefault();perform(saveBtn,async()=>{
+          const body={first_name:iFirst.value.trim(),last_name:iLast.value.trim(),email:iMail.value.trim()};
+          await api('/api/v1/operators/'+encodeURIComponent(o.operator_id),{method:'PATCH',body:JSON.stringify(body)});
+          editingAdminOperatorId=null;await loadStaff();render();notify(t('operatorUpdated'));
+        });};
+        box.append(form);
+      }
+
+      const actions=el('div',undefined,'actions admin-patient-actions');
+      const editBtn=el('button','✏️ '+t('btnEdit'));editBtn.type='button';
+      editBtn.onclick=()=>{editingAdminOperatorId=editingAdminOperatorId===o.operator_id?null:o.operator_id;renderAdminOperatorsTable();};
+      const blockBtn=el('button',(blocked?'🔓 '+t('btnUnblock'):'🔒 '+t('btnBlock')),blocked?'':'warn-btn');blockBtn.type='button';
+      blockBtn.onclick=()=>perform(blockBtn,async()=>{
+        await api('/api/v1/operators/'+encodeURIComponent(o.operator_id)+'/block',{method:'PATCH',body:JSON.stringify({blocked:!blocked})});
+        await loadStaff();render();notify(t(blocked?'operatorUnblocked':'operatorBlocked'));
+      });
+      const delBtn=el('button','🗑️ '+t('btnDelete'),'danger');delBtn.type='button';
+      delBtn.onclick=()=>{
+        if(!window.confirm(t('confirmSoftDeleteOperator')))return;
+        perform(delBtn,async()=>{
+          await api('/api/v1/operators/'+encodeURIComponent(o.operator_id),{method:'DELETE'});
+          expandedAdminOperators.delete(o.operator_id);
+          if(editingAdminOperatorId===o.operator_id)editingAdminOperatorId=null;
+          await loadStaff();render();notify(t('operatorDeleted'));
+        });
+      };
+      actions.append(editBtn,blockBtn,delBtn);
+      box.append(actions);
       td.append(box);detailTr.append(td);tbody.append(detailTr);
     }
   }
@@ -530,7 +749,7 @@ function renderAdminLinksTable(){
   }
   if(staffPatients.some(p=>p.patient_id===prevP))pSelect.value=prevP;
   cSelect.replaceChildren();cSelect.append(el('option',t('chooseClinician')));cSelect.options[0].value='';
-  for(const c of staffClinicians){
+  for(const c of staffClinicians.filter(x=>x.state!=='blocked')){
     const o=el('option',clinicianName(c.clinician_id)+' · '+c.clinician_id);o.value=c.clinician_id;cSelect.append(o);
   }
   if(staffClinicians.some(c=>c.clinician_id===prevC))cSelect.value=prevC;
@@ -614,6 +833,65 @@ $('staff-upload-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async
   if(isRole('clinician'))await refresh();else render();notify(t(isRole('clinician')?'clinicianUploaded':'staffUploaded'));
 });};
 
+// --- Modal Subir examen del Profesional (fondo desenfocado) ---
+let clinicianUploadKey='';
+
+function populateClinicianUploadPatients(){
+  const select=$('cu-patient');if(!select)return;
+  const current=selectedClinicianPatient||select.value;
+  select.replaceChildren();
+  if(!clinicianPatients.length){const o=el('option',t('noLinkedPatients'));o.value='';select.append(o);return;}
+  for(const p of clinicianPatients){
+    const o=el('option',p.first_name+' '+p.last_name+' · '+p.patient_id);o.value=p.patient_id;select.append(o);
+  }
+  if(clinicianPatients.some(p=>p.patient_id===current))select.value=current;
+}
+
+function openClinicianUploadDialog(){
+  populateClinicianUploadPatients();
+  clearNotice();
+  const dlg=$('clinician-upload-dialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+
+function closeClinicianUploadDialog(){
+  const dlg=$('clinician-upload-dialog');
+  if(dlg&&dlg.open)dlg.close();
+}
+
+if($('close-clinician-upload-dialog'))$('close-clinician-upload-dialog').onclick=closeClinicianUploadDialog;
+if($('clinician-upload-dialog'))$('clinician-upload-dialog').addEventListener('click',e=>{
+  if(e.target===$('clinician-upload-dialog'))closeClinicianUploadDialog();
+});
+if($('cu-file'))$('cu-file').onchange=()=>{clinicianUploadKey='';clearNotice();};
+if($('clinician-upload-form'))$('clinician-upload-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  const file=$('cu-file').files[0],type=$('cu-type').value,patientId=$('cu-patient').value;
+  if(!patientId)throw Error('PATIENT_REQUIRED');
+  if(!file)throw Error('EMPTY_FILE');if(file.size>4*1024*1024)throw Error('FILE_TOO_LARGE');
+  const media=mediaTypeOf(file);if(type==='xray_image'&&!['image/png','image/jpeg'].includes(media))throw Error('XRAY_IMAGE_REQUIRED');
+  const headers={'Content-Type':media,'X-File-Name':encodeURIComponent(file.name),'X-Exam-Origin':'internal','X-Document-Type':type,'Idempotency-Key':clinicianUploadKey=clinicianUploadKey||crypto.randomUUID()};
+  await api('/api/v1/patients/'+encodeURIComponent(patientId)+'/exam-documents',{method:'POST',headers,body:file});
+  clinicianUploadKey='';$('clinician-upload-form').reset();closeClinicianUploadDialog();
+  clinicianTab='exams';await refresh();notify(t('clinicianUploaded'));
+});};
+
+function invitationCodeButton(p){
+  const b=el('button','📨 '+t('issueInvitationBtn'));b.type='button';
+  b.onclick=()=>perform(b,async()=>{
+    issuedInvitation=await api('/api/v1/patients/'+encodeURIComponent(p.patient_id)+'/invitation-code',{method:'POST'});
+    render();
+  });
+  return b;
+}
+function invitationCodeBox(inv){
+  const box=el('div',undefined,'note');box.style.flexBasis='100%';
+  box.append(
+    el('p',t('invitationCodeGenerated')+' · '+(inv.patient_name||inv.patient_id)+' ('+(inv.phone||'')+')'),
+    el('div',inv.invitation_code||inv.code,'secret'),
+    el('small',t('invitationExpires2h')+': '+date(inv.expires_at))
+  );
+  return box;
+}
 function codeButton(p){
   const b=el('button','🔑 '+t('issueCode'));b.type='button';
   b.onclick=()=>perform(b,async()=>{issuedCode=await api('/api/v1/patients/'+encodeURIComponent(p.patient_id)+'/access-code',{method:'POST'});render();});
@@ -625,8 +903,9 @@ function codeBox(){
   return box;
 }
 
-$('patient-search-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{issuedCode=null;staffQuery=$('ps-query').value.trim();await searchPatients();render();});};
+$('patient-search-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{issuedCode=null;issuedInvitation=null;staffQuery=$('ps-query').value.trim();await searchPatients();render();});};
 $('admin-clinician-search').oninput=e=>{adminClinicianQuery=e.target.value.trim();renderAdminCliniciansTable();};
+if($('admin-operator-search'))$('admin-operator-search').oninput=e=>{adminOperatorQuery=e.target.value.trim();renderAdminOperatorsTable();};
 $('clinician-patient-search').oninput=e=>{clinicianPatientQuery=e.target.value.trim();renderClinicianPatients();};
 
 $('link-create-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
@@ -637,34 +916,105 @@ $('link-create-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async(
   await loadStaff();render();notify(t('assigned'));
 });};
 
+// --- Modal Panel de registro del Administrador (Paciente, Médico, Operador) ---
+let registerKind='patient';
+
+function syncRegisterModal(){
+  document.querySelectorAll('[data-register-kind]').forEach(btn=>{
+    const act=btn.dataset.registerKind===registerKind;
+    btn.classList.toggle('active',act);
+    btn.setAttribute('aria-selected',String(act));
+  });
+  $('patient-form').hidden=registerKind!=='patient';
+  $('clinician-register-form').hidden=registerKind!=='clinician';
+  $('operator-register-form').hidden=registerKind!=='operator';
+  if($('register-invitation-result')){$('register-invitation-result').hidden=true;$('register-invitation-result').replaceChildren();}
+}
+
+function openRegisterDialog(kind){
+  if(kind)registerKind=kind;
+  syncRegisterModal();
+  const dlg=$('admin-register-dialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+
+function closeRegisterDialog(){
+  const dlg=$('admin-register-dialog');
+  if(dlg&&dlg.open)dlg.close();
+}
+
+document.querySelectorAll('[data-register-kind]').forEach(btn=>{
+  btn.onclick=()=>{registerKind=btn.dataset.registerKind;clearNotice();syncRegisterModal();};
+});
+if($('close-register-dialog'))$('close-register-dialog').onclick=closeRegisterDialog;
+if($('admin-register-dialog'))$('admin-register-dialog').addEventListener('click',e=>{
+  if(e.target===$('admin-register-dialog'))closeRegisterDialog();
+});
+
 $('patient-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
   const body={patient_id:$('np-id').value.trim()||'pac_'+crypto.randomUUID().replace(/-/g,'').slice(0,10),first_name:$('np-first').value.trim(),last_name:$('np-last').value.trim()};
   if($('np-document').value.trim())body.document_id=$('np-document').value.trim();
+  if($('np-birth')&&$('np-birth').value)body.birth_date=$('np-birth').value;
   if($('np-contact').value.trim())body.contact_email=$('np-contact').value.trim();
   if($('np-phone').value.trim())body.contact_phone=$('np-phone').value.trim();
   const created=await api('/api/v1/patients',{method:'POST',body:JSON.stringify(body)});
-  $('patient-form').reset();staffQuery='';$('ps-query').value='';await loadStaff();render();
+  $('patient-form').reset();staffQuery='';$('ps-query').value='';
+  adminTab='patients';await loadStaff();render();
+  if(created.invitation_code&&$('register-invitation-result')){
+    const resBox=$('register-invitation-result');
+    resBox.replaceChildren(
+      el('p',t('invitationCodeGenerated')+' · '+(created.first_name+' '+created.last_name).trim()+' ('+(created.contact_phone||'')+')'),
+      el('div',created.invitation_code,'secret'),
+      el('small',t('invitationExpires2h')+': '+date(created.invitation_expires_at))
+    );
+    resBox.hidden=false;
+  }else{
+    closeRegisterDialog();
+  }
   notify(t('patientCreated')+' ('+created.patient_id+')');
   if(typeof afterPatientCreated==='function')afterPatientCreated(created);
 });};
 
-// --- Login por rol con colección logins y JWT ---
-let activeLoginRole='patient', verifiedPatientPhone='', verifiedPatientStatus='';
+$('clinician-register-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  const body={clinician_id:$('nc-id').value.trim()||'clin_'+crypto.randomUUID().replace(/-/g,'').slice(0,10),first_name:$('nc-first').value.trim(),last_name:$('nc-last').value.trim(),email:$('nc-email').value.trim(),password:$('nc-password').value};
+  if($('nc-specialty').value.trim())body.specialty=$('nc-specialty').value.trim();
+  const created=await api('/api/v1/clinicians',{method:'POST',body:JSON.stringify(body)});
+  $('clinician-register-form').reset();closeRegisterDialog();
+  adminTab='clinicians';await loadStaff();render();
+  notify(t('clinicianCreated')+' ('+created.clinician_id+')');
+});};
+
+$('operator-register-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  const body={operator_id:$('no-id').value.trim()||'op_'+crypto.randomUUID().replace(/-/g,'').slice(0,10),first_name:$('no-first').value.trim(),last_name:$('no-last').value.trim(),email:$('no-email').value.trim(),password:$('no-password').value};
+  const created=await api('/api/v1/operators',{method:'POST',body:JSON.stringify(body)});
+  $('operator-register-form').reset();closeRegisterDialog();
+  adminTab='operators';await loadStaff();render();
+  notify(t('operatorCreated')+' ('+created.operator_id+')');
+});};
+
+// --- Login por rol con colección logins y JWT (vista separada por perfil) ---
+let activeLoginRole=null, verifiedPatientPhone='', verifiedPatientStatus='', verifiedInvitationCode='';
+const ROLE_ICONS={patient:'👤',clinician:'🩺',admin:'⚙️',operator:'📋'};
 
 function syncLoginUI(){
-  document.querySelectorAll('[data-login-role]').forEach(btn=>{
-    const isAct=btn.dataset.loginRole===activeLoginRole;
-    btn.classList.toggle('active',isAct);
-    btn.setAttribute('aria-selected',String(isAct));
-  });
+  const hasRole=Boolean(activeLoginRole);
+  if($('role-picker-view'))$('role-picker-view').hidden=hasRole;
+  if($('role-login-view'))$('role-login-view').hidden=!hasRole;
+  if(!hasRole)return;
+  $('role-login-icon').textContent=ROLE_ICONS[activeLoginRole]||'👤';
+  $('role-login-title').textContent=t('roleLoginTitle_'+activeLoginRole);
   const isPatient=activeLoginRole==='patient';
   $('patient-login-box').hidden=!isPatient;
   $('staff-login-form').hidden=isPatient;
   if(isPatient){
     const hasVerified=Boolean(verifiedPatientPhone);
+    const needsInvitation=hasVerified&&verifiedPatientStatus==='invited'&&!verifiedInvitationCode;
+    const showPassword=hasVerified&&!needsInvitation;
     $('patient-phone-form').hidden=hasVerified;
-    $('patient-password-form').hidden=!hasVerified;
-    if(hasVerified){
+    if($('patient-invitation-form'))$('patient-invitation-form').hidden=!needsInvitation;
+    $('patient-password-form').hidden=!showPassword;
+    if(needsInvitation&&$('inv-phone-badge'))$('inv-phone-badge').textContent='📱 '+verifiedPatientPhone;
+    if(showPassword){
       $('verified-phone-badge').textContent='📱 '+verifiedPatientPhone;
       const invited=verifiedPatientStatus==='invited';
       $('patient-status-hint').textContent=t(invited?'patientStatusInvited':'patientStatusRegistered');
@@ -679,19 +1029,48 @@ function syncLoginUI(){
   }
 }
 
+function resetPatientLoginForms(){
+  verifiedPatientPhone='';verifiedPatientStatus='';verifiedInvitationCode='';
+  $('patient-phone-form').reset();
+  if($('patient-invitation-form'))$('patient-invitation-form').reset();
+  $('patient-password-form').reset();
+}
+
 document.querySelectorAll('[data-login-role]').forEach(btn=>{
-  btn.onclick=()=>{activeLoginRole=btn.dataset.loginRole;clearNotice();syncLoginUI();};
+  btn.onclick=()=>{
+    activeLoginRole=btn.dataset.loginRole;
+    resetPatientLoginForms();$('staff-login-form').reset();
+    clearNotice();syncLoginUI();
+    setTimeout(()=>{if(activeLoginRole==='patient')$('patient-phone').focus();else $('staff-email').focus();},30);
+  };
 });
 
-$('change-phone-btn').onclick=()=>{
-  verifiedPatientPhone='';verifiedPatientStatus='';$('patient-password-form').reset();clearNotice();syncLoginUI();$('patient-phone').focus();
+if($('back-to-roles-btn'))$('back-to-roles-btn').onclick=()=>{
+  activeLoginRole=null;resetPatientLoginForms();$('staff-login-form').reset();
+  clearNotice();syncLoginUI();
 };
+
+const handleChangePhone=()=>{resetPatientLoginForms();clearNotice();syncLoginUI();$('patient-phone').focus();};
+$('change-phone-btn').onclick=handleChangePhone;
+if($('inv-change-phone-btn'))$('inv-change-phone-btn').onclick=handleChangePhone;
 
 $('patient-phone-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
   const phone=$('patient-phone').value.trim();
   const res=await api('/api/auth/patient/check-phone',{method:'POST',body:JSON.stringify({phone})});
   verifiedPatientPhone=res.phone||phone;
   verifiedPatientStatus=res.status;
+  verifiedInvitationCode='';
+  if($('patient-invitation-form'))$('patient-invitation-form').reset();
+  $('patient-password-form').reset();
+  syncLoginUI();
+  if(verifiedPatientStatus==='invited'&&$('patient-invitation-code'))$('patient-invitation-code').focus();
+  else $('patient-password').focus();
+});};
+
+if($('patient-invitation-form'))$('patient-invitation-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  const code=$('patient-invitation-code').value.trim();
+  const res=await api('/api/auth/patient/verify-invitation',{method:'POST',body:JSON.stringify({phone:verifiedPatientPhone,code})});
+  verifiedInvitationCode=res.code||code;
   $('patient-password-form').reset();
   syncLoginUI();
   $('patient-password').focus();
@@ -699,10 +1078,12 @@ $('patient-phone-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,asyn
 
 $('patient-password-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
   const password=$('patient-password').value;
+  const isInvited=verifiedPatientStatus==='invited';
   const result=await api('/api/auth/patient/login',{method:'POST',body:JSON.stringify({
-    phone:verifiedPatientPhone,password,activate:verifiedPatientStatus==='invited'
+    phone:verifiedPatientPhone,password,activate:isInvited,
+    invitation_code:isInvited?verifiedInvitationCode:null
   })});
-  verifiedPatientPhone='';verifiedPatientStatus='';$('patient-phone-form').reset();$('patient-password-form').reset();
+  resetPatientLoginForms();
   token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();
 });};
 
@@ -715,25 +1096,25 @@ $('staff-login-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async(
   token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();
 });};
 
-$('code-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+if($('code-form'))$('code-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
   const result=await api('/api/session/access-code',{method:'POST',body:JSON.stringify({access_code:$('access-code').value.trim()})});
   $('code-form').reset();token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();
 });};
 
 // Al salir no quedan datos de pacientes del perfil anterior en pantalla.
 $('logout').addEventListener('click',()=>{
-  clinicianPatients=[];issuedCode=null;clinicianTab='exams';selectedClinicianPatient=null;clinicianPatientQuery='';
-  operatorTab='upload';adminTab='patients';adminClinicianQuery='';
-  verifiedPatientPhone='';verifiedPatientStatus='';
-  expandedAdminPatients.clear();editingAdminPatientId=null;expandedAdminClinicians.clear();expandedAdminLinks.clear();
-  $('clinician-patient-search').value='';$('admin-clinician-search').value='';
+  clinicianPatients=[];issuedCode=null;issuedInvitation=null;clinicianTab='exams';selectedClinicianPatient=null;clinicianPatientQuery='';
+  operatorTab='upload';adminTab='patients';adminClinicianQuery='';adminOperatorQuery='';
+  activeLoginRole=null;resetPatientLoginForms();
+  expandedAdminPatients.clear();editingAdminPatientId=null;expandedAdminClinicians.clear();editingAdminClinicianId=null;expandedAdminOperators.clear();editingAdminOperatorId=null;expandedAdminLinks.clear();
+  $('clinician-patient-search').value='';$('admin-clinician-search').value='';if($('admin-operator-search'))$('admin-operator-search').value='';
   $('clinician-patient-list').replaceChildren();$('selected-patient-banner').replaceChildren();
   $('selected-patient-banner').hidden=true;$('clinician-patients-panel').hidden=true;
   $('clinician-sidebar').hidden=true;$('workspace-shell').classList.remove('with-sidebar');
   $('patient-phone-form').reset();$('patient-password-form').reset();$('staff-login-form').reset();
-  $('code-form').reset();staffPatients=[];staffClinicians=[];staffLinks=[];staffQuery='';uploadTarget=null;staffUploadKey='';recentUploads=[];
-  $('staff-upload-form').reset();$('staff-uploads').replaceChildren();$('ps-query').value='';$('patient-form').reset();
-  $('patient-results').replaceChildren();$('clinicians-list').replaceChildren();$('links-list').replaceChildren();
+  if($('code-form'))$('code-form').reset();staffPatients=[];staffClinicians=[];staffOperators=[];staffLinks=[];staffQuery='';uploadTarget=null;staffUploadKey='';clinicianUploadKey='';recentUploads=[];
+  $('staff-upload-form').reset();if($('clinician-upload-form'))$('clinician-upload-form').reset();closeClinicianUploadDialog();closeRegisterDialog();$('staff-uploads').replaceChildren();$('ps-query').value='';$('patient-form').reset();
+  $('patient-results').replaceChildren();$('clinicians-list').replaceChildren();if($('operators-list'))$('operators-list').replaceChildren();$('links-list').replaceChildren();
   syncLoginUI();
 });
 if($('enter-admin'))$('enter-admin').onclick=e=>enterDemo('admin',e.currentTarget);

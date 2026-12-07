@@ -21,9 +21,10 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, normalize_phone, now_string
-from .models import (AccessCodeLogin, ActionInput, BlockPatient, CreateCareTeamLink, CreateExam,
-                     CreateExamDocumentV2, CreatePatient, Login, DemoProfile, DocumentReview,
-                     PatientPhoneCheck, PatientPhoneLogin, StaffRoleLogin, UpdatePatient)
+from .models import (AccessCodeLogin, ActionInput, BlockPatient, CreateCareTeamLink, CreateClinician,
+                     CreateExam, CreateExamDocumentV2, CreateOperator, CreatePatient, Login, DemoProfile,
+                     DocumentReview, PatientPhoneCheck, PatientPhoneLogin, PatientVerifyInvitation,
+                     StaffRoleLogin, UpdateClinician, UpdateOperator, UpdatePatient)
 from pydantic import ValidationError
 from .security import PERMISSIONS, check_password, hash_password, subject_from_token, token_for
 from .settings import Settings
@@ -184,9 +185,44 @@ def create_app(settings=None):
             'origin': request.client.host, 'result': status})
         return {'found': True, 'status': status, 'phone': rec.get('phone', body.phone)}
 
+    INVITATION_CODE_HOURS = 2
+
+    def find_valid_invitation(db, phone_norm: str, code: str):
+        code_norm = (code or '').strip().upper()
+        if not code_norm:
+            return None, 'INVALID_INVITATION_CODE'
+        inv = db.invitation_codes.find_one({'phone_norm': phone_norm, 'code': code_norm, 'status': 'pending'})
+        if not inv:
+            return None, 'INVALID_INVITATION_CODE'
+        if inv.get('expires_at', '') <= now_string():
+            db.invitation_codes.update_one({'_id': inv['_id']}, {'$set': {'status': 'expired'}})
+            return None, 'INVITATION_CODE_EXPIRED'
+        return inv, None
+
+    @app.post('/api/auth/patient/verify-invitation')
+    def verify_patient_invitation(body: PatientVerifyInvitation, request: Request):
+        """Paso 2 del login de paciente invitado: valida código de invitación (vigencia 2h) asociado a su número."""
+        limit_attempts(request)
+        db = request.app.state.db
+        norm = normalize_phone(body.phone)
+        rec = db.logins.find_one({'phone_norm': norm, 'role': 'patient'})
+        if not rec or rec.get('state') == 'deleted':
+            fail('PATIENT_NOT_INVITED', 404)
+        if rec.get('state') != 'active':
+            fail('ACCOUNT_BLOCKED', 403)
+        inv, err = find_valid_invitation(db, norm, body.code)
+        db.security_events.insert_one({'client_id': rec['client_id'], 'actor_id': rec.get('user_id', 'anonymous'),
+            'actor_role': 'patient', 'action': 'verify_invitation_code', 'occurred_at': now_string(),
+            'origin': request.client.host, 'result': 'success' if inv else (err or 'denied'),
+            'target_id': rec.get('patient_id', '')})
+        if not inv:
+            fail(err or 'INVALID_INVITATION_CODE', 401)
+        return {'verified': True, 'patient_name': inv.get('patient_name', ''),
+                'phone': inv.get('phone', body.phone), 'expires_at': inv.get('expires_at')}
+
     @app.post('/api/auth/patient/login')
     def login_patient_phone(body: PatientPhoneLogin, request: Request):
-        """Paso 2 del login de paciente: valida número + contraseña (o registra contraseña si es invitado) y emite JWT."""
+        """Paso final del login de paciente: valida número + contraseña (o activa contraseña con código de 2h) y emite JWT."""
         limit_attempts(request)
         db = request.app.state.db
         norm = normalize_phone(body.phone)
@@ -202,12 +238,20 @@ def create_app(settings=None):
         if not is_registered:
             if not body.activate:
                 fail('PASSWORD_NOT_SET', 409)
+            inv, err = find_valid_invitation(db, norm, body.invitation_code or '')
+            if not inv:
+                db.security_events.insert_one({'client_id': rec['client_id'], 'actor_id': user['_id'],
+                    'actor_role': 'patient', 'action': 'patient_register_password', 'occurred_at': now_string(),
+                    'origin': request.client.host, 'result': err or 'denied'})
+                fail(err or 'INVALID_INVITATION_CODE', 401)
             pw_hash = hash_password(body.password)
             ts = now_string()
             db.logins.update_one({'_id': rec['_id']},
                 {'$set': {'password_hash': pw_hash, 'registered': True, 'updated_at': ts}})
             db.users.update_one({'_id': user['_id']},
                 {'$set': {'password_hash': pw_hash, 'updated_at': ts}})
+            db.invitation_codes.update_one({'_id': inv['_id']},
+                {'$set': {'status': 'used', 'used_at': ts}})
             db.security_events.insert_one({'client_id': rec['client_id'], 'actor_id': user['_id'],
                 'actor_role': 'patient', 'action': 'patient_register_password', 'occurred_at': ts,
                 'origin': request.client.host, 'result': 'success', 'target_id': rec.get('patient_id', user['_id'])})
@@ -229,6 +273,12 @@ def create_app(settings=None):
         db = request.app.state.db
         email_norm = body.email.casefold()
         rec = db.logins.find_one({'email_norm': email_norm, 'role': body.role})
+        if rec and rec.get('state') == 'blocked':
+            db.security_events.insert_one({'client_id': rec['client_id'],
+                'actor_id': rec.get('user_id', 'anonymous'),
+                'actor_role': body.role, 'action': 'login_staff', 'occurred_at': now_string(),
+                'origin': request.client.host, 'result': 'blocked'})
+            fail('ACCOUNT_BLOCKED', 403)
         if not rec or rec.get('state') != 'active' or not rec.get('password_hash'):
             db.security_events.insert_one({'client_id': rec['client_id'] if rec else 'unknown',
                 'actor_id': rec.get('user_id', 'anonymous') if rec else 'anonymous',
@@ -523,6 +573,24 @@ def create_app(settings=None):
                 'invited': True, 'registered': False, 'state': 'active',
                 'created_at': timestamp, 'updated_at': timestamp})
 
+    def create_invitation_code_record(db, ctx, patient_id, patient_name, phone):
+        """Genera un código de invitación con vigencia de 2 horas en la colección invitation_codes."""
+        norm = normalize_phone(phone)
+        ts = now_string()
+        expires = (datetime.now(timezone.utc) + timedelta(hours=INVITATION_CODE_HOURS)).isoformat()
+        db.invitation_codes.update_many(
+            {'client_id': ctx.client_id, 'patient_id': patient_id, 'status': 'pending'},
+            {'$set': {'status': 'superseded', 'updated_at': ts}})
+        code = '-'.join(''.join(secrets.choice(ACCESS_CODE_ALPHABET) for _ in range(4)) for _ in range(2))
+        doc = {'_id': 'inv_' + uuid4().hex, 'client_id': ctx.client_id, 'patient_id': patient_id,
+               'patient_name': patient_name, 'phone': phone, 'phone_norm': norm, 'code': code,
+               'status': 'pending', 'created_by': ctx.actor_id, 'created_at': ts,
+               'expires_at': expires, 'used_at': None}
+        db.invitation_codes.insert_one(doc)
+        staff_event(db, ctx, 'create_invitation_code', patient_id, 'success',
+                    {'phone': phone, 'expires_at': expires})
+        return doc
+
     @app.post('/api/v1/patients', status_code=201)
     def create_patient(body: CreatePatient, request: Request, user=Depends(current_user)):
         ctx = staff_access(request, user, 'patient:create')
@@ -540,13 +608,39 @@ def create_app(settings=None):
         except DuplicateKeyError:
             staff_event(db, ctx, 'create_patient', body.patient_id, 'conflict')
             fail('PATIENT_ALREADY_EXISTS', 409)
+        inv_doc = None
         try:
             sync_patient_login(db, ctx.client_id, body.patient_id, body.first_name, body.last_name,
                                body.contact_phone, timestamp)
+            if body.contact_phone:
+                full_name = f'{body.first_name} {body.last_name}'.strip()
+                inv_doc = create_invitation_code_record(db, ctx, body.patient_id, full_name, body.contact_phone)
         except DuplicateKeyError:
             fail('PHONE_ALREADY_EXISTS', 409)
         staff_event(db, ctx, 'create_patient', body.patient_id)
-        return public_patient(db, patient)
+        out = public_patient(db, patient)
+        if inv_doc:
+            out['invitation_code'] = inv_doc['code']
+            out['invitation_expires_at'] = inv_doc['expires_at']
+        return out
+
+    @app.post('/api/v1/patients/{patient_id}/invitation-code', status_code=201)
+    def issue_invitation_code(patient_id: str, request: Request, user=Depends(current_user)):
+        """Emite un nuevo código de invitación de 2 horas para un paciente con teléfono registrado."""
+        ctx = staff_access(request, user, 'user:manage')
+        db = request.app.state.db
+        pat = db.patients.find_one({'client_id': ctx.client_id, 'patient_id': patient_id, 'state': 'active'})
+        if not pat:
+            fail('PATIENT_NOT_FOUND', 404)
+        phone = (pat.get('contact') or {}).get('phone') or ''
+        if not phone:
+            fail('PHONE_REQUIRED', 422)
+        full_name = f"{pat.get('first_name', '')} {pat.get('last_name', '')}".strip()
+        sync_patient_login(db, ctx.client_id, patient_id, pat.get('first_name', ''), pat.get('last_name', ''),
+                           phone, now_string())
+        inv_doc = create_invitation_code_record(db, ctx, patient_id, full_name, phone)
+        return {'patient_id': patient_id, 'patient_name': full_name, 'phone': phone,
+                'invitation_code': inv_doc['code'], 'expires_at': inv_doc['expires_at']}
 
     @app.get('/api/v1/patients')
     def search_patients(request: Request, user=Depends(current_user),
@@ -737,18 +831,249 @@ def create_app(settings=None):
 
     @app.get('/api/v1/clinicians')
     def list_clinicians(request: Request, user=Depends(current_user)):
-        """Clínicos activos del client_id del token, para el selector de asignación del admin."""
+        """Clínicos no eliminados del client_id del token, para la gestión del administrador."""
         ctx = staff_access(request, user, 'care_team:assign', 'care_team:read')
         if request.query_params:
             fail('INVALID_INPUT', 422)
-        found = request.app.state.db.clinicians.find({'client_id': ctx.client_id, 'state': 'active'}).sort(
-            [('last_name', 1), ('first_name', 1)]).limit(200)
+        found = request.app.state.db.clinicians.find(
+            {'client_id': ctx.client_id, 'state': {'$ne': 'deleted'}}
+        ).sort([('last_name', 1), ('first_name', 1)]).limit(200)
         return {'results': [{'clinician_id': c['clinician_id'], 'first_name': c.get('first_name', ''),
                              'last_name': c.get('last_name', ''), 'clinic_id': c.get('clinic_id'),
                              'contact_email': (c.get('contact') or {}).get('email') or None,
                              'specialties': c.get('specialties', []), 'state': c.get('state', 'active'),
                              'validated': bool(c.get('validated', False)), 'created_at': c.get('created_at')}
                             for c in found]}
+
+    @app.post('/api/v1/clinicians', status_code=201)
+    def create_clinician(body: CreateClinician, request: Request, user=Depends(current_user)):
+        """Alta de médico por el administrador: guarda en clinicians, users y logins, con auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        email_norm = body.email.casefold()
+        if db.users.find_one({'email_norm': email_norm}) or db.logins.find_one({'email_norm': email_norm}):
+            staff_event(db, ctx, 'create_clinician', body.clinician_id, 'conflict')
+            fail('EMAIL_ALREADY_EXISTS', 409)
+        clinic = db.clinics.find_one({'client_id': ctx.client_id, 'state': 'active'})
+        clinic_id = clinic['clinic_id'] if clinic else f'clinic_{ctx.client_id}'
+        specialties = [body.specialty] if body.specialty else []
+        clinician = {'_id': uuid4().hex, 'client_id': ctx.client_id, 'clinician_id': body.clinician_id,
+                     'first_name': body.first_name, 'last_name': body.last_name,
+                     'clinic_id': clinic_id, 'clinic_ids': [clinic_id],
+                     'contact': {'email': body.email}, 'specialties': specialties,
+                     'state': 'active', 'validated': True, 'created_at': timestamp, 'updated_at': timestamp}
+        try:
+            db.clinicians.insert_one(clinician)
+        except DuplicateKeyError:
+            staff_event(db, ctx, 'create_clinician', body.clinician_id, 'conflict')
+            fail('CLINICIAN_ALREADY_EXISTS', 409)
+        pw_hash = hash_password(body.password)
+        user_id = 'user_clinician_' + uuid4().hex
+        db.users.insert_one({'_id': user_id, 'client_id': ctx.client_id, 'email': body.email,
+                             'email_norm': email_norm, 'password_hash': pw_hash, 'roles': ['clinician'],
+                             'state': 'active', 'first_name': body.first_name, 'last_name': body.last_name,
+                             'subject': {'kind': 'clinician', 'id': body.clinician_id},
+                             'created_at': timestamp, 'updated_at': timestamp})
+        db.logins.insert_one({'_id': 'login_' + uuid4().hex, 'client_id': ctx.client_id, 'user_id': user_id,
+                              'role': 'clinician', 'email': body.email, 'email_norm': email_norm,
+                              'password_hash': pw_hash, 'state': 'active',
+                              'created_at': timestamp, 'updated_at': timestamp})
+        staff_event(db, ctx, 'create_clinician', body.clinician_id, 'success',
+                    {'email': body.email, 'clinic_id': clinic_id})
+        return {'clinician_id': body.clinician_id, 'first_name': body.first_name, 'last_name': body.last_name,
+                'clinic_id': clinic_id, 'contact_email': body.email, 'specialties': specialties, 'state': 'active'}
+
+    @app.patch('/api/v1/clinicians/{clinician_id}')
+    def update_clinician(clinician_id: str, body: UpdateClinician, request: Request, user=Depends(current_user)):
+        """Edición de médico por el administrador, sincronizada en clinicians/users/logins y registrada en auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.clinicians.find_one({'client_id': ctx.client_id, 'clinician_id': clinician_id,
+                                           'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('CLINICIAN_NOT_FOUND', 404)
+        user_doc = db.users.find_one({'client_id': ctx.client_id, 'subject.kind': 'clinician',
+                                      'subject.id': clinician_id})
+        new_email = body.contact_email
+        if new_email:
+            email_norm = new_email.casefold()
+            own_uid = user_doc['_id'] if user_doc else None
+            conflict_u = db.users.find_one({'email_norm': email_norm, '_id': {'$ne': own_uid}})
+            conflict_l = db.logins.find_one({'email_norm': email_norm, 'user_id': {'$ne': own_uid}})
+            if conflict_u or conflict_l:
+                fail('EMAIL_ALREADY_EXISTS', 409)
+        new_contact = dict(existing.get('contact') or {})
+        if new_email is not None:
+            new_contact['email'] = new_email
+        elif 'email' in new_contact:
+            new_contact['email'] = ''
+        specialties = [body.specialty] if body.specialty else []
+        updated = db.clinicians.find_one_and_update(
+            {'_id': existing['_id'], 'client_id': ctx.client_id},
+            {'$set': {'first_name': body.first_name, 'last_name': body.last_name,
+                      'contact': new_contact, 'specialties': specialties, 'updated_at': timestamp}},
+            return_document=ReturnDocument.AFTER)
+        if user_doc:
+            u_set = {'first_name': body.first_name, 'last_name': body.last_name, 'updated_at': timestamp}
+            if new_email:
+                u_set['email'] = new_email
+                u_set['email_norm'] = new_email.casefold()
+            db.users.update_one({'_id': user_doc['_id']}, {'$set': u_set})
+            if new_email:
+                db.logins.update_many({'client_id': ctx.client_id, 'user_id': user_doc['_id']},
+                                      {'$set': {'email': new_email, 'email_norm': new_email.casefold(),
+                                                'updated_at': timestamp}})
+        staff_event(db, ctx, 'edit_clinician', clinician_id, 'success',
+                    {'first_name': body.first_name, 'last_name': body.last_name,
+                     'contact_email': new_email, 'specialty': body.specialty})
+        return {'clinician_id': updated['clinician_id'], 'first_name': updated['first_name'],
+                'last_name': updated['last_name'], 'clinic_id': updated.get('clinic_id'),
+                'contact_email': (updated.get('contact') or {}).get('email') or None,
+                'specialties': updated.get('specialties', []), 'state': updated.get('state', 'active')}
+
+    @app.patch('/api/v1/clinicians/{clinician_id}/block')
+    def block_clinician(clinician_id: str, body: BlockPatient, request: Request, user=Depends(current_user)):
+        """Bloquea o desbloquea un médico en clinicians, users y logins, con auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.clinicians.find_one({'client_id': ctx.client_id, 'clinician_id': clinician_id,
+                                           'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('CLINICIAN_NOT_FOUND', 404)
+        next_state = 'blocked' if body.blocked else 'active'
+        db.clinicians.update_one({'_id': existing['_id'], 'client_id': ctx.client_id},
+                                 {'$set': {'state': next_state, 'updated_at': timestamp}})
+        user_docs = list(db.users.find({'client_id': ctx.client_id, 'subject.kind': 'clinician',
+                                        'subject.id': clinician_id}))
+        db.users.update_many({'client_id': ctx.client_id, 'subject.kind': 'clinician', 'subject.id': clinician_id},
+                             {'$set': {'state': next_state, 'updated_at': timestamp}})
+        for ud in user_docs:
+            db.logins.update_many({'client_id': ctx.client_id, 'user_id': ud['_id']},
+                                  {'$set': {'state': next_state, 'updated_at': timestamp}})
+        staff_event(db, ctx, 'block_clinician' if body.blocked else 'unblock_clinician',
+                    clinician_id, 'success', {'state': next_state})
+        return {'clinician_id': clinician_id, 'state': next_state}
+
+    @app.delete('/api/v1/clinicians/{clinician_id}')
+    def soft_delete_clinician(clinician_id: str, request: Request, user=Depends(current_user)):
+        """Eliminación lógica (soft-delete) de médico: oculta del frontend pero conserva el registro en MongoDB."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.clinicians.find_one({'client_id': ctx.client_id, 'clinician_id': clinician_id,
+                                           'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('CLINICIAN_NOT_FOUND', 404)
+        db.clinicians.update_one({'_id': existing['_id'], 'client_id': ctx.client_id},
+                                 {'$set': {'state': 'deleted', 'deleted_at': timestamp,
+                                           'deleted_by': ctx.actor_id, 'updated_at': timestamp}})
+        user_docs = list(db.users.find({'client_id': ctx.client_id, 'subject.kind': 'clinician',
+                                        'subject.id': clinician_id}))
+        db.users.update_many({'client_id': ctx.client_id, 'subject.kind': 'clinician', 'subject.id': clinician_id},
+                             {'$set': {'state': 'deleted', 'deleted_at': timestamp,
+                                       'deleted_by': ctx.actor_id, 'updated_at': timestamp}})
+        for ud in user_docs:
+            db.logins.update_many({'client_id': ctx.client_id, 'user_id': ud['_id']},
+                                  {'$set': {'state': 'deleted', 'updated_at': timestamp}})
+        staff_event(db, ctx, 'delete_clinician', clinician_id, 'success', {'soft_delete': True})
+        return {'clinician_id': clinician_id, 'state': 'deleted', 'soft_deleted': True}
+
+    @app.get('/api/v1/operators')
+    def list_operators(request: Request, user=Depends(current_user)):
+        """Operadores no eliminados del client_id del token, para gestión del administrador."""
+        ctx = staff_access(request, user, 'user:manage')
+        found = request.app.state.db.users.find(
+            {'client_id': ctx.client_id, 'roles': 'operator', 'state': {'$ne': 'deleted'}}
+        ).sort([('last_name', 1), ('first_name', 1)]).limit(200)
+        return {'results': [{'operator_id': (u.get('subject') or {}).get('id', u['_id']),
+                             'user_id': u['_id'], 'first_name': u.get('first_name', ''),
+                             'last_name': u.get('last_name', ''), 'email': u.get('email', ''),
+                             'state': u.get('state', 'active'), 'created_at': u.get('created_at')}
+                            for u in found]}
+
+    @app.post('/api/v1/operators', status_code=201)
+    def create_operator(body: CreateOperator, request: Request, user=Depends(current_user)):
+        """Alta de operador por el administrador: guarda en users y logins, con auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        email_norm = body.email.casefold()
+        if db.users.find_one({'email_norm': email_norm}) or db.logins.find_one({'email_norm': email_norm}):
+            staff_event(db, ctx, 'create_operator', body.operator_id, 'conflict')
+            fail('EMAIL_ALREADY_EXISTS', 409)
+        pw_hash = hash_password(body.password)
+        user_id = 'user_operator_' + uuid4().hex
+        db.users.insert_one({'_id': user_id, 'client_id': ctx.client_id, 'email': body.email,
+                             'email_norm': email_norm, 'password_hash': pw_hash, 'roles': ['operator'],
+                             'state': 'active', 'first_name': body.first_name, 'last_name': body.last_name,
+                             'subject': {'kind': 'operator', 'id': body.operator_id},
+                             'created_at': timestamp, 'updated_at': timestamp})
+        db.logins.insert_one({'_id': 'login_' + uuid4().hex, 'client_id': ctx.client_id, 'user_id': user_id,
+                              'role': 'operator', 'email': body.email, 'email_norm': email_norm,
+                              'password_hash': pw_hash, 'state': 'active',
+                              'created_at': timestamp, 'updated_at': timestamp})
+        staff_event(db, ctx, 'create_operator', body.operator_id, 'success', {'email': body.email})
+        return {'operator_id': body.operator_id, 'first_name': body.first_name, 'last_name': body.last_name,
+                'email': body.email, 'role': 'operator', 'state': 'active'}
+
+    @app.patch('/api/v1/operators/{operator_id}')
+    def update_operator(operator_id: str, body: UpdateOperator, request: Request, user=Depends(current_user)):
+        """Edición de operador por el administrador, sincronizada en users/logins y registrada en auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.users.find_one({'client_id': ctx.client_id, 'roles': 'operator',
+                                      'subject.id': operator_id, 'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('OPERATOR_NOT_FOUND', 404)
+        email_norm = body.email.casefold()
+        if (db.users.find_one({'email_norm': email_norm, '_id': {'$ne': existing['_id']}}) or
+                db.logins.find_one({'email_norm': email_norm, 'user_id': {'$ne': existing['_id']}})):
+            fail('EMAIL_ALREADY_EXISTS', 409)
+        updated = db.users.find_one_and_update(
+            {'_id': existing['_id'], 'client_id': ctx.client_id},
+            {'$set': {'first_name': body.first_name, 'last_name': body.last_name,
+                      'email': body.email, 'email_norm': email_norm, 'updated_at': timestamp}},
+            return_document=ReturnDocument.AFTER)
+        db.logins.update_many({'client_id': ctx.client_id, 'user_id': existing['_id']},
+                              {'$set': {'email': body.email, 'email_norm': email_norm, 'updated_at': timestamp}})
+        staff_event(db, ctx, 'edit_operator', operator_id, 'success',
+                    {'first_name': body.first_name, 'last_name': body.last_name, 'email': body.email})
+        return {'operator_id': operator_id, 'first_name': updated['first_name'],
+                'last_name': updated['last_name'], 'email': updated['email'],
+                'state': updated.get('state', 'active')}
+
+    @app.patch('/api/v1/operators/{operator_id}/block')
+    def block_operator(operator_id: str, body: BlockPatient, request: Request, user=Depends(current_user)):
+        """Bloquea o desbloquea un operador en users y logins, con auditoría."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.users.find_one({'client_id': ctx.client_id, 'roles': 'operator',
+                                      'subject.id': operator_id, 'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('OPERATOR_NOT_FOUND', 404)
+        next_state = 'blocked' if body.blocked else 'active'
+        db.users.update_one({'_id': existing['_id'], 'client_id': ctx.client_id},
+                            {'$set': {'state': next_state, 'updated_at': timestamp}})
+        db.logins.update_many({'client_id': ctx.client_id, 'user_id': existing['_id']},
+                              {'$set': {'state': next_state, 'updated_at': timestamp}})
+        staff_event(db, ctx, 'block_operator' if body.blocked else 'unblock_operator',
+                    operator_id, 'success', {'state': next_state})
+        return {'operator_id': operator_id, 'state': next_state}
+
+    @app.delete('/api/v1/operators/{operator_id}')
+    def soft_delete_operator(operator_id: str, request: Request, user=Depends(current_user)):
+        """Eliminación lógica (soft-delete) de operador: oculta del frontend pero conserva el registro en MongoDB."""
+        ctx = staff_access(request, user, 'user:manage')
+        db, timestamp = request.app.state.db, now_string()
+        existing = db.users.find_one({'client_id': ctx.client_id, 'roles': 'operator',
+                                      'subject.id': operator_id, 'state': {'$ne': 'deleted'}})
+        if not existing:
+            fail('OPERATOR_NOT_FOUND', 404)
+        db.users.update_one({'_id': existing['_id'], 'client_id': ctx.client_id},
+                            {'$set': {'state': 'deleted', 'deleted_at': timestamp,
+                                      'deleted_by': ctx.actor_id, 'updated_at': timestamp}})
+        db.logins.update_many({'client_id': ctx.client_id, 'user_id': existing['_id']},
+                              {'$set': {'state': 'deleted', 'updated_at': timestamp}})
+        staff_event(db, ctx, 'delete_operator', operator_id, 'success', {'soft_delete': True})
+        return {'operator_id': operator_id, 'state': 'deleted', 'soft_deleted': True}
 
     @app.get('/api/v1/care-team-links')
     def list_links(request: Request, user=Depends(current_user),

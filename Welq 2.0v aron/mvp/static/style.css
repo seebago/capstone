@@ -108,3 +108,28 @@ body:not(.dark) .badge.state-blocked{background:#fff0d8;color:#7b4b00}
 .profile-dd-row dd{margin:0;text-align:right;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .profile-dropdown-footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
 .profile-logout-btn{width:100%;font-size:13px!important;min-height:40px}
+
+
+/* Selector inicial de perfiles y vista dedicada por login */
+.role-picker-list{display:flex;flex-direction:column;gap:10px;margin:16px 0}
+.role-pick-btn{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:14px 16px;border-radius:12px;background:var(--raised);border:1px solid var(--line);margin:0!important;transition:border-color .15s,background .15s}
+.role-pick-btn:hover{border-color:var(--accent);background:var(--soft)}
+.role-pick-btn.primary-pick{border-color:var(--primary)}
+.role-pick-icon{font-size:22px;line-height:1;flex-shrink:0}
+.role-pick-text{flex:1;min-width:0}
+.role-pick-text strong{display:block;font-size:15px;color:var(--ink)}
+.role-pick-text small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}
+.role-pick-arrow{color:var(--accent);font-size:16px;font-weight:700;flex-shrink:0}
+.login-back-row{margin-bottom:14px}
+.role-login-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.role-login-head h2{margin:0}
+.role-login-icon{font-size:22px;line-height:1}
+
+
+/* Modal Panel de registro con desenfoque en el fondo */
+.register-dialog{width:min(640px,94vw);max-height:90vh;overflow:auto;border:1px solid var(--line);border-radius:18px;padding:26px;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.register-dialog::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.register-dialog-head{margin-bottom:8px}
+.register-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 18px}
+.register-form label{margin-top:6px}
+@media(max-width:600px){.register-tabs{grid-template-columns:1fr}}

@@ -26,7 +26,8 @@ def connect(settings):
 def initialize(db, password):
     """Only seeds synthetic demo DBs; never imports the supplied document's data."""
     collections = ('tenants', 'patients', 'clinics', 'clinicians', 'cases', 'users',
-                   'care_team_links', 'clinical_tests', 'security_events', 'exam_documents', 'logins')
+                   'care_team_links', 'clinical_tests', 'security_events', 'exam_documents',
+                   'logins', 'invitation_codes')
     for name in collections:
         if name not in db.list_collection_names():
             try:
@@ -56,6 +57,9 @@ def initialize(db, password):
     db.logins.create_index([('client_id', 1), ('user_id', 1)], unique=True)
     db.logins.create_index('email_norm', unique=True, sparse=True)
     db.logins.create_index('phone_norm', unique=True, sparse=True)
+    db.invitation_codes.create_index([('client_id', 1), ('phone_norm', 1)])
+    db.invitation_codes.create_index([('client_id', 1), ('patient_id', 1)])
+    db.invitation_codes.create_index('code', unique=True)
     now = now_string()
     def insert(collection, identifier, **fields):
         db[collection].update_one({'_id': identifier}, {'$setOnInsert': {'_id': identifier,

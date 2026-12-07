@@ -185,11 +185,18 @@ class PatientPhoneCheck(StrictModel):
     phone: str = Field(min_length=6, max_length=30)
 
 
+class PatientVerifyInvitation(StrictModel):
+    """Paso 2 para paciente invitado: verificar código de invitación asociado al número (vigencia 2h)."""
+    phone: str = Field(min_length=6, max_length=30)
+    code: str = Field(min_length=4, max_length=24)
+
+
 class PatientPhoneLogin(StrictModel):
-    """Paso 2 del login de paciente: iniciar sesión (o activar contraseña si invitado) con teléfono + contraseña."""
+    """Paso final del login de paciente: iniciar sesión (o activar contraseña con código válido) con teléfono + contraseña."""
     phone: str = Field(min_length=6, max_length=30)
     password: str = Field(min_length=4, max_length=200)
     activate: bool = False
+    invitation_code: str | None = Field(default=None, max_length=24)
 
 
 class StaffRoleLogin(StrictModel):
@@ -197,3 +204,47 @@ class StaffRoleLogin(StrictModel):
     role: Literal['clinician', 'admin', 'operator']
     email: str = Field(min_length=3, max_length=150)
     password: str = Field(min_length=1, max_length=200)
+
+
+class CreateClinician(StrictModel):
+    """Alta de médico por el administrador (crea en clinicians, users y logins)."""
+    clinician_id: str = Field(pattern=IDENTIFIER)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    email: str = Field(max_length=150, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+    password: str = Field(min_length=6, max_length=200)
+    specialty: str | None = Field(default=None, max_length=80)
+
+
+class CreateOperator(StrictModel):
+    """Alta de operador por el administrador (crea en users y logins)."""
+    operator_id: str = Field(pattern=IDENTIFIER)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    email: str = Field(max_length=150, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+    password: str = Field(min_length=6, max_length=200)
+
+
+class UpdateClinician(StrictModel):
+    """Edición de datos de un médico por el administrador."""
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    contact_email: str | None = Field(default=None, max_length=150)
+    specialty: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode='after')
+    def validate_optional_fields(self):
+        if self.contact_email == '':
+            self.contact_email = None
+        if self.contact_email is not None and not re_email_match(self.contact_email):
+            raise ValueError('invalid contact_email')
+        if self.specialty == '':
+            self.specialty = None
+        return self
+
+
+class UpdateOperator(StrictModel):
+    """Edición de datos de un operador por el administrador."""
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(min_length=1, max_length=80)
+    email: str = Field(max_length=150, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
