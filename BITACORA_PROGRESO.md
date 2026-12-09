@@ -884,3 +884,11 @@ Lo que no se hizo: no se tocaron `main` ni `develop`, y el PR #12 no se cerró n
 | Fecha | IA | Aporte | Evidencia | Validación | Estado |
 |---|---|---|---|---|---|
 | 2026-12-08 | Claude (vía Vicente) | Merge del PR #11 en la rama del contrato, suite completa, redespliegue en `wellq-mvp-preview` y recorrido completo en vivo, con verificación del fix de borradores | Merge `ec46c5d`; 112 pruebas aprobadas y 15 subcasos; despliegue `dpl_5sewo4BhxRNafWzVvB1SdbHwSvoW` | Pendiente integrante humano | Probado; pendiente cambiar la base del PR #12 a `main` (lo hace Vicente) |
+
+### Actualización del 8 de diciembre — CI de MongoDB
+
+El parche `a915b88` pasó [MongoDB MVP checks](https://github.com/seebago/capstone/actions/runs/48201376249/job/147954270843) en Ubuntu 22.04 con MongoDB 8.0.26, 62 pruebas aprobadas y 15 subcasos. El [PR #13](https://github.com/seebago/capstone/pull/13) lleva ese ajuste a revisión para `main`. El PR #12 recibe el mismo cambio de workflow para verificar su propia suite en GitHub.
+
+| Fecha | IA | Aporte | Evidencia | Validación | Estado |
+|---|---|---|---|---|---|
+| 2026-12-08 | Codex (vía Sebastián) | Aplicar al PR #12 el runner de integración verificado en la rama del parche | `.github/workflows/mvp.yml`, PR #12 y PR #13 | Pendiente integrante humano | En validación en Actions |

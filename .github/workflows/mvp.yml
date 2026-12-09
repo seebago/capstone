@@ -4,7 +4,9 @@ permissions:
   contents: read
 jobs:
   integration:
-    runs-on: ubuntu-latest
+    # MongoDB 8.0.26 refuses to start on the kernels used by the 24.04 and 26.04 runners.
+    # See SERVER-121912. Revisit this runner pin when upgrading the MongoDB image.
+    runs-on: ubuntu-22.04
     services:
       mongo:
         image: mongo:8.0.26
