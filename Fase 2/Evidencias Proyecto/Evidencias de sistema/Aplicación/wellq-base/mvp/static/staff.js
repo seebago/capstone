@@ -20,6 +20,27 @@ const UPLOAD_ORIGIN={operator:'external',clinician:'internal'};
 let clinicianPatients=[], issuedCode=null;
 const isRole=role=>me&&me.role===role;
 const clinicianName=id=>{const c=staffClinicians.find(x=>x.clinician_id===id);return c?(c.first_name+' '+c.last_name).trim():id;};
+const staffFileTypes='.pdf,.png,.jpg,.jpeg,.mp4';
+const xrayFileTypes='.png,.jpg,.jpeg';
+const staffUploadButton=$('staff-upload-form').querySelector('button[type="submit"]');
+let staffUploadPending=false;
+copy.es.noAvailableClinicians='No hay profesionales disponibles para asignar.';
+copy.en.noAvailableClinicians='No clinicians available to assign.';
+
+function updateStaffUploadControls(){
+ const hasPatient=isRole('clinician')?Boolean($('su-patient').value):Boolean(uploadTarget);
+ for(const id of ['su-center','su-type','su-file'])$(id).disabled=!hasPatient||staffUploadPending;
+ $('su-patient').disabled=staffUploadPending||!clinicianPatients.length;
+ $('su-file').accept=$('su-type').value==='xray_image'?xrayFileTypes:staffFileTypes;
+ staffUploadButton.disabled=!hasPatient||staffUploadPending;
+}
+
+function clearStaffUploadDraft(){
+ $('su-file').value='';
+ $('su-center').value='';
+ staffUploadKey='';
+ clearNotice();
+}
 
 async function searchPatients(){staffPatients=(await api('/api/v1/patients?query='+encodeURIComponent(staffQuery))).results;}
 async function loadStaff(){
@@ -43,7 +64,14 @@ function renderStaff(){
 
 function staffRowActions(p){
  if(!isRole('operator'))return [];
- const b=el('button',t('uploadFor'));b.onclick=()=>{uploadTarget=p;staffUploadKey='';clearNotice();renderStaffUpload();$('su-center').focus();};
+ const b=el('button',t('uploadFor'));
+ b.onclick=()=>{
+  if(staffUploadPending)return;
+  if(uploadTarget?.patient_id!==p.patient_id)clearStaffUploadDraft();
+  uploadTarget=p;
+  renderStaffUpload();
+  $('su-center').focus();
+ };
  return [b];
 }
 
@@ -58,25 +86,61 @@ function renderStaffUpload(){
  if(isRole('clinician')){const select=$('su-patient'),current=select.value;select.replaceChildren();
   if(!clinicianPatients.length){const o=el('option',t('noLinkedPatients'));o.value='';select.append(o);}
   for(const p of clinicianPatients){const o=el('option',p.first_name+' '+p.last_name+' · '+p.patient_id);o.value=p.patient_id;select.append(o);}
-  if(clinicianPatients.some(p=>p.patient_id===current))select.value=current;}
+  if(clinicianPatients.some(p=>p.patient_id===current))select.value=current;
+  else if(current)clearStaffUploadDraft();}
+ updateStaffUploadControls();
  const list=$('staff-uploads');list.replaceChildren();
  for(const u of recentUploads){const row=el('article',undefined,'staff-row');row.append(el('strong',u.filename),el('span',t('docType_'+(u.document_type||'clinical_document')),'badge'),el('small',t('uploadedFor')+' '+u.patient_id+(u.origin_center?' · '+u.origin_center:'')+' · '+date(u.created_at)));list.append(row);}
 }
 
 function mediaTypeOf(file){return file.type||({pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',mp4:'video/mp4'}[file.name.split('.').pop().toLowerCase()]||'application/octet-stream');}
 
-$('su-file').onchange=()=>{staffUploadKey='';clearNotice();};
-$('staff-upload-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
- const origin=UPLOAD_ORIGIN[me.role],file=$('su-file').files[0],type=$('su-type').value;
- const patientId=isRole('clinician')?$('su-patient').value:uploadTarget&&uploadTarget.patient_id;
- if(!patientId)throw Error('PATIENT_REQUIRED');
- if(!file)throw Error('EMPTY_FILE');if(file.size>4*1024*1024)throw Error('FILE_TOO_LARGE');
- const media=mediaTypeOf(file);if(type==='xray_image'&&!['image/png','image/jpeg'].includes(media))throw Error('XRAY_IMAGE_REQUIRED');
- const headers={'Content-Type':media,'X-File-Name':encodeURIComponent(file.name),'X-Exam-Origin':origin,'X-Document-Type':type,'Idempotency-Key':staffUploadKey=staffUploadKey||crypto.randomUUID()};
- if(origin==='external'){const center=$('su-center').value.trim();if(center.length<2)throw Error('CENTER_REQUIRED');headers['X-Origin-Center']=encodeURIComponent(center);}
- const doc=await api('/api/v1/patients/'+encodeURIComponent(patientId)+'/exam-documents',{method:'POST',headers,body:file});
- staffUploadKey='';$('staff-upload-form').reset();recentUploads=[doc,...recentUploads].slice(0,5);
- if(isRole('clinician'))await refresh();else render();notify(t(isRole('clinician')?'clinicianUploaded':'staffUploaded'));});};
+$('su-patient').onchange=()=>{clearStaffUploadDraft();updateStaffUploadControls();};
+$('su-type').onchange=()=>{staffUploadKey='';clearNotice();updateStaffUploadControls();};
+$('su-center').oninput=$('su-file').onchange=()=>{staffUploadKey='';clearNotice();};
+$('staff-upload-form').onsubmit=async e=>{
+ e.preventDefault();
+ if(staffUploadPending)return;
+ const session=me;
+ staffUploadPending=true;
+ updateStaffUploadControls();
+ try{
+  await perform(e.submitter,async()=>{
+   const origin=UPLOAD_ORIGIN[session.role];
+   const file=$('su-file').files[0],type=$('su-type').value;
+   const patientId=origin==='internal'?$('su-patient').value:uploadTarget?.patient_id;
+   if(!patientId)throw Error('PATIENT_REQUIRED');
+   if(!file)throw Error('EMPTY_FILE');
+   if(file.size>4*1024*1024)throw Error('FILE_TOO_LARGE');
+   const media=mediaTypeOf(file);
+   if(type==='xray_image'&&!['image/png','image/jpeg'].includes(media))throw Error('XRAY_IMAGE_REQUIRED');
+   const headers={
+    'Content-Type':media,
+    'X-File-Name':encodeURIComponent(file.name),
+    'X-Exam-Origin':origin,
+    'X-Document-Type':type,
+   };
+   if(origin==='external'){
+    const center=$('su-center').value.trim();
+    if(center.length<2)throw Error('CENTER_REQUIRED');
+    headers['X-Origin-Center']=encodeURIComponent(center);
+   }
+   staffUploadKey=staffUploadKey||crypto.randomUUID();
+   headers['Idempotency-Key']=staffUploadKey;
+   const doc=await api('/api/v1/patients/'+encodeURIComponent(patientId)+'/exam-documents',{method:'POST',headers,body:file});
+   if(me!==session)return;
+   staffUploadKey='';
+   $('staff-upload-form').reset();
+   if(origin==='internal')$('su-patient').value=patientId;
+   recentUploads=[doc,...recentUploads].slice(0,5);
+   if(origin==='internal')await refresh();else render();
+   if(me===session)notify(t(origin==='internal'?'clinicianUploaded':'staffUploaded'));
+  });
+ }finally{
+  staffUploadPending=false;
+  updateStaffUploadControls();
+ }
+};
 
 function renderPatientResults(){
  const list=$('patient-results');list.replaceChildren();
@@ -95,6 +159,10 @@ function assignControls(p){
  select.append(el('option',t('chooseClinician')));select.options[0].value='';
  for(const c of staffClinicians){if(p.linked_clinician_ids.includes(c.clinician_id))continue;const o=el('option',clinicianName(c.clinician_id));o.value=c.clinician_id;select.append(o);}
  const button=el('button',t('assign'),'primary');
+ select.disabled=select.options.length===1;
+ if(select.disabled)select.options[0].textContent=t('noAvailableClinicians');
+ button.disabled=true;
+ select.onchange=()=>{button.disabled=!select.value;};
  button.onclick=()=>perform(button,async()=>{if(!select.value)throw Error('CLINICIAN_REQUIRED');
   await api('/api/v1/care-team-links',{method:'POST',body:JSON.stringify({patient_id:p.patient_id,clinician_id:select.value})});
   await loadStaff();render();notify(t('assigned'));});
