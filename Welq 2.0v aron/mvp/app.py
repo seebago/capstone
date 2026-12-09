@@ -22,11 +22,11 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from prototype.domain import Context, Extraction, Marker, RuleError, transition, score_eligibility
 from .database import connect, initialize, normalize_phone, now_string
 from .models import (AccessCodeLogin, ActionInput, BlockPatient, CreateCareTeamLink, CreateClinician,
-                     CreateExam, CreateExamDocumentV2, CreateOperator, CreatePatient, Login, DemoProfile,
+                     CreateExam, CreateExamDocumentV2, CreateExamOrder, CreateOperator, CreatePatient, Login, DemoProfile,
                      DocumentReview, PatientPhoneCheck, PatientPhoneLogin, PatientVerifyInvitation,
-                     StaffRoleLogin, UpdateClinician, UpdateOperator, UpdatePatient)
+                     StaffRoleLogin, UpdateClinician, UpdateExamOrderStatus, UpdateOperator, UpdatePatient)
 from pydantic import ValidationError
-from .security import PERMISSIONS, check_password, hash_password, subject_from_token, token_for
+from .security import ORDER_PERMISSIONS, PERMISSIONS, check_password, hash_password, subject_from_token, token_for
 from .settings import Settings
 from .documents import MAX_FILE_BYTES, validate_document
 from .range_review import read_ranges, synthetic_pdf
@@ -1165,6 +1165,205 @@ def create_app(settings=None):
         staff_event(db, ctx, 'upload_document', identifier, 'success',
                     {'patient_id': patient_id, 'filename': filename, 'actor_role': ctx.role})
         return public_document(document)
+
+    def order_access(request: Request, user, *any_permission):
+        role = user['roles'][0]
+        order_perms = ORDER_PERMISSIONS.get(role, frozenset())
+        ctx = Context(actor_id=user['_id'], client_id=user['client_id'], role=role,
+                      permissions=PERMISSIONS.get(role, frozenset()) | order_perms,
+                      patient_ids=frozenset(), origin=request.client.host, features=frozenset())
+        if not (order_perms & set(any_permission)):
+            staff_event(request.app.state.db, ctx, 'order_access', '', 'denied')
+            fail('FORBIDDEN', 403)
+        return ctx
+
+    def public_order(o):
+        return {
+            'order_id': o.get('order_id', o['_id']),
+            'patient_id': o['patient_id'],
+            'patient_name': o.get('patient_name', o['patient_id']),
+            'clinician_id': o['clinician_id'],
+            'clinician_name': o.get('clinician_name', o['clinician_id']),
+            'exam_name': o.get('exam_name', ''),
+            'document_type': o.get('document_type', 'clinical_document'),
+            'notes': o.get('notes', ''),
+            'status': o.get('status', 'pending'),
+            'origin': o.get('origin'),
+            'origin_center': o.get('origin_center'),
+            'document_id': o.get('document_id'),
+            'filename': o.get('filename'),
+            'uploaded_by_role': o.get('uploaded_by_role'),
+            'uploaded_at': o.get('uploaded_at'),
+            'history': o.get('history', []),
+            'created_at': o.get('created_at'),
+            'updated_at': o.get('updated_at'),
+        }
+
+    @app.post('/api/v1/exam-orders', status_code=201)
+    def create_exam_order(body: CreateExamOrder, request: Request, user=Depends(current_user)):
+        """Médico solicita un examen para uno de sus pacientes vinculados (nace en estado pending)."""
+        ctx = order_access(request, user, 'order:create')
+        db, timestamp = request.app.state.db, now_string()
+        clinician_id = user['subject']['id']
+        patient = visible_patient(db, ctx, body.patient_id, clinician_id)
+        patient_name = f"{patient.get('first_name', '')} {patient.get('last_name', '')}".strip() or body.patient_id
+        clinician_name = f"{user.get('first_name', '')} {user.get('last_name', '')}".strip() or clinician_id
+        order_id = 'ord_' + uuid4().hex[:12]
+        order = {
+            '_id': order_id, 'order_id': order_id, 'client_id': ctx.client_id,
+            'patient_id': patient['patient_id'], 'patient_name': patient_name,
+            'clinician_id': clinician_id, 'clinician_name': clinician_name,
+            'exam_name': body.exam_name.strip(), 'document_type': body.document_type,
+            'notes': body.notes.strip(), 'status': 'pending',
+            'origin': None, 'origin_center': None,
+            'document_id': None, 'filename': None, 'uploaded_by_role': None, 'uploaded_at': None,
+            'history': [{'status': 'pending', 'actor_id': ctx.actor_id, 'actor_role': ctx.role,
+                         'note': body.notes.strip(), 'occurred_at': timestamp}],
+            'created_at': timestamp, 'updated_at': timestamp,
+        }
+        db.exam_orders.insert_one(order)
+        staff_event(db, ctx, 'create_exam_order', order_id, 'success',
+                    {'patient_id': patient['patient_id'], 'exam_name': order['exam_name']})
+        return public_order(order)
+
+    @app.get('/api/v1/exam-orders')
+    def list_exam_orders(request: Request, user=Depends(current_user)):
+        """Lista órdenes de exámenes según el rol (paciente: propias, médico: asignados, operador/admin: clínica)."""
+        ctx = order_access(request, user, 'order:read_own', 'order:read_assigned', 'order:read_all')
+        db = request.app.state.db
+        query = {'client_id': ctx.client_id}
+        if ctx.role == 'patient':
+            query['patient_id'] = user['subject']['id']
+        elif ctx.role == 'clinician':
+            clinician_id = user['subject']['id']
+            linked_ids = [l['patient_id'] for l in db.care_team_links.find(
+                {'client_id': ctx.client_id, 'clinician_id': clinician_id, 'state': 'active'})]
+            query['$or'] = [{'clinician_id': clinician_id}, {'patient_id': {'$in': linked_ids}}]
+        found = db.exam_orders.find(query).sort('created_at', -1).limit(200)
+        return {'results': [public_order(o) for o in found]}
+
+    @app.post('/api/v1/exam-orders/{order_id}/upload')
+    async def upload_exam_order_file(order_id: str, request: Request, user=Depends(current_user),
+                                     x_file_name: str | None = Header(default=None),
+                                     x_origin_center: str | None = Header(default=None),
+                                     x_exam_origin: str | None = Header(default=None)):
+        """Paciente (centro externo) u Operador adjunta el archivo correspondiente a una orden de examen."""
+        ctx = order_access(request, user, 'order:upload_own', 'order:upload')
+        db = request.app.state.db
+        order = db.exam_orders.find_one({'client_id': ctx.client_id, 'order_id': order_id})
+        if not order:
+            fail('NOT_FOUND', 404)
+        if ctx.role == 'patient' and order['patient_id'] != user['subject']['id']:
+            fail('NOT_FOUND', 404)
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_FILE_BYTES:
+                fail('FILE_TOO_LARGE', 413)
+            data.extend(chunk)
+        content = bytes(data)
+        try:
+            filename, media_type = validate_document(x_file_name, request.headers.get('content-type', ''), content)
+        except ValueError as error:
+            fail(str(error), 422)
+        if order.get('document_type') == 'xray_image' and media_type not in ('image/png', 'image/jpeg'):
+            fail('XRAY_IMAGE_REQUIRED', 422)
+        origin_center = unquote(x_origin_center).strip() if x_origin_center else None
+        if ctx.role == 'patient':
+            origin = 'external'
+            if not origin_center or len(origin_center) < 2:
+                fail('CENTER_REQUIRED', 422)
+        else:
+            origin = 'internal' if (x_exam_origin == 'internal' and not origin_center) else 'external'
+            if origin == 'external' and (not origin_center or len(origin_center) < 2):
+                origin = 'internal'
+                origin_center = None
+        timestamp = now_string()
+        doc_id = uuid4().hex
+        file_kind = FILE_KINDS.get(media_type, 'pdf')
+        doc_event = {'actor_id': ctx.actor_id, 'action': 'upload_order_document', 'occurred_at': timestamp,
+                     'origin': ctx.origin, 'result': 'success', 'target_id': doc_id,
+                     'order_id': order_id, 'exam_origin': origin, 'actor_role': ctx.role}
+        document = {'_id': doc_id, 'document_id': doc_id, 'client_id': ctx.client_id,
+                    'patient_id': order['patient_id'], 'order_id': order_id,
+                    'clinician_ids': linked_clinicians(db, ctx.client_id, order['patient_id']),
+                    'filename': filename, 'content_type': media_type, 'size_bytes': len(content),
+                    'content': content, 'status': 'received', 'revision': 1, 'updated_at': timestamp,
+                    'review_reason': '', 'created_at': timestamp, 'created_by': ctx.actor_id,
+                    'created_by_role': ctx.role, 'origin': origin, 'origin_center': origin_center,
+                    'file_kind': file_kind, 'document_type': order.get('document_type', 'clinical_document'),
+                    'creation_key': f'order:{order_id}:{doc_id}',
+                    'creation_hash': fingerprint({'order_id': order_id, 'sha256': sha256(content).hexdigest()}),
+                    'audit': [doc_event]}
+        db.exam_documents.insert_one(document)
+        hist_entry = {'status': order.get('status', 'pending'), 'actor_id': ctx.actor_id, 'actor_role': ctx.role,
+                      'note': f'Archivo cargado: {filename}' + (f' ({origin_center})' if origin_center else ''),
+                      'occurred_at': timestamp}
+        updated = db.exam_orders.find_one_and_update(
+            {'_id': order['_id'], 'client_id': ctx.client_id},
+            {'$set': {'document_id': doc_id, 'filename': filename, 'origin': origin,
+                      'origin_center': origin_center, 'uploaded_by_role': ctx.role,
+                      'uploaded_at': timestamp, 'updated_at': timestamp},
+             '$push': {'history': hist_entry}},
+            return_document=ReturnDocument.AFTER)
+        staff_event(db, ctx, 'upload_exam_order_file', order_id, 'success',
+                    {'patient_id': order['patient_id'], 'document_id': doc_id, 'filename': filename,
+                     'origin': origin, 'origin_center': origin_center})
+        return public_order(updated)
+
+    @app.patch('/api/v1/exam-orders/{order_id}/status')
+    def update_exam_order_status(order_id: str, body: UpdateExamOrderStatus, request: Request,
+                                 user=Depends(current_user)):
+        """Operador actualiza el estado de una orden de examen: pending -> confirmed -> validated."""
+        ctx = order_access(request, user, 'order:update_status')
+        db, timestamp = request.app.state.db, now_string()
+        order = db.exam_orders.find_one({'client_id': ctx.client_id, 'order_id': order_id})
+        if not order:
+            fail('NOT_FOUND', 404)
+        allowed = {'pending': {'confirmed'}, 'confirmed': {'validated'}}
+        current_status = order.get('status', 'pending')
+        if body.status not in allowed.get(current_status, set()):
+            fail('INVALID_TRANSITION', 409)
+        if body.status == 'validated' and not order.get('document_id'):
+            fail('FILE_REQUIRED_TO_VALIDATE', 422)
+        hist_entry = {'status': body.status, 'actor_id': ctx.actor_id, 'actor_role': ctx.role,
+                      'note': body.note.strip(), 'occurred_at': timestamp}
+        updated = db.exam_orders.find_one_and_update(
+            {'_id': order['_id'], 'client_id': ctx.client_id},
+            {'$set': {'status': body.status, 'updated_at': timestamp},
+             '$push': {'history': hist_entry}},
+            return_document=ReturnDocument.AFTER)
+        if order.get('document_id'):
+            doc_evt = {'actor_id': ctx.actor_id, 'action': 'order_status_' + body.status,
+                       'occurred_at': timestamp, 'origin': ctx.origin, 'result': 'success',
+                       'target_id': order['document_id'], 'to_status': body.status}
+            db.exam_documents.update_one(
+                {'client_id': ctx.client_id, 'document_id': order['document_id']},
+                {'$set': {'status': body.status, 'updated_at': timestamp}, '$push': {'audit': doc_evt}})
+        staff_event(db, ctx, 'update_exam_order_status', order_id, 'success',
+                    {'patient_id': order['patient_id'], 'from_status': current_status, 'to_status': body.status})
+        return public_order(updated)
+
+    @app.get('/api/v1/exam-orders/{order_id}/file')
+    def read_exam_order_file(order_id: str, request: Request, user=Depends(current_user)):
+        """Permite al operador, médico vinculado o paciente propietario visualizar el archivo adjunto a una orden."""
+        ctx = order_access(request, user, 'order:read_all', 'order:read_assigned', 'order:read_own')
+        db = request.app.state.db
+        order = db.exam_orders.find_one({'client_id': ctx.client_id, 'order_id': order_id})
+        if not order or not order.get('document_id'):
+            fail('NOT_FOUND', 404)
+        if ctx.role == 'patient' and order['patient_id'] != user['subject']['id']:
+            fail('NOT_FOUND', 404)
+        if ctx.role == 'clinician':
+            visible_patient(db, ctx, order['patient_id'], user['subject']['id'])
+        doc = db.exam_documents.find_one({'client_id': ctx.client_id, 'document_id': order['document_id']})
+        if not doc:
+            fail('NOT_FOUND', 404)
+        staff_event(db, ctx, 'view_exam_order_file', order_id, 'success',
+                    {'patient_id': order['patient_id'], 'document_id': doc['document_id'], 'filename': doc['filename']})
+        return Response(doc['content'], media_type=doc['content_type'], headers={
+            'Content-Disposition': f'inline; filename="{doc["filename"]}"',
+            'X-Document-Filename': quote(doc['filename']),
+        })
 
     @app.get('/api/v1/demo/range-example')
     def range_example(request: Request, user=Depends(current_user)):

@@ -248,3 +248,17 @@ class UpdateOperator(StrictModel):
     first_name: str = Field(min_length=1, max_length=80)
     last_name: str = Field(min_length=1, max_length=80)
     email: str = Field(max_length=150, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+
+
+class CreateExamOrder(StrictModel):
+    """Solicitud/orden de examen creada por un médico para un paciente vinculado."""
+    patient_id: str = Field(pattern=IDENTIFIER)
+    exam_name: str = Field(min_length=2, max_length=120)
+    document_type: Literal['clinical_document', 'xray_image'] = 'clinical_document'
+    notes: str = Field(default='', max_length=300)
+
+
+class UpdateExamOrderStatus(StrictModel):
+    """Cambio de estado de una orden de examen por el operador (pending -> confirmed -> validated)."""
+    status: Literal['confirmed', 'validated']
+    note: str = Field(default='', max_length=240)

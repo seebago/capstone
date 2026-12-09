@@ -90,7 +90,26 @@ Object.assign(copy.es,{
   operatorBlocked:'Operador bloqueado y registrado en auditoría.',
   operatorUnblocked:'Operador desbloqueado y registrado en auditoría.',
   operatorDeleted:'Operador ocultado de la vista (conservado en base de datos y registrado en auditoría).',
-  confirmSoftDeleteOperator:'¿Ocultar este operador del sistema? Su información permanecerá guardada en MongoDB y la acción quedará en auditoría.'
+  confirmSoftDeleteOperator:'¿Ocultar este operador del sistema? Su información permanecerá guardada en MongoDB y la acción quedará en auditoría.',
+  patientMenu:'Panel paciente',examStatusHeading:'Estado de exámenes',examOrdersHeading:'Órdenes de exámenes',
+  requestExamBtn:'Solicitar examen',requestExamTitle:'Solicitar examen a paciente',
+  requestExamHint:'Crea una orden de examen para uno de tus pacientes vinculados. Aparecerá en el panel del operador y en el estado de exámenes del paciente.',
+  examNameLabel:'Nombre del examen solicitado',examNotesLabel:'Indicaciones (opcional)',requestExamSubmit:'Crear solicitud de examen',
+  orderCreated:'Orden de examen creada y registrada en auditoría.',
+  patientOrdersHint:'Exámenes solicitados por tu médico. Selecciona uno si te lo realizaste en un centro externo para subir el archivo y revisar su estado.',
+  operatorOrdersHint:'Actualiza el estado de las solicitudes creadas por los médicos (Pendiente → Confirmado → Validado) o adjunta el archivo del examen.',
+  searchOrdersLabel:'Buscar por examen, paciente o médico',noExamOrders:'No hay órdenes de exámenes registradas todavía.',
+  orderStatus_pending:'Pendiente',orderStatus_confirmed:'Confirmado',orderStatus_validated:'Validado',
+  requestedBy:'Solicitado por',fileAttached:'Archivo adjunto',noFileAttached:'Sin archivo adjunto aún',
+  uploadExternalForOrder:'Subir archivo (centro externo)',replaceOrderFile:'Reemplazar archivo',attachOrderFile:'Adjuntar archivo',
+  orderUploadTitle:'Subir archivo a orden de examen',orderUploadSubmit:'Subir archivo',
+  orderFileUploaded:'Archivo subido y vinculado a la orden de examen.',
+  originCenterOptional:'Centro de origen (vacío = examen interno de esta clínica)',
+  btnConfirmOrder:'Confirmar',btnValidateOrder:'Validar',btnValidateNeedsFile:'Validar (sube archivo primero)',
+  orderConfirmed:'Orden pasada a estado Confirmado y registrada en auditoría.',
+  orderValidated:'Orden pasada a estado Validado y registrada en auditoría.',
+  FILE_REQUIRED_TO_VALIDATE:'Debes subir o adjuntar el archivo del examen antes de poder validarlo.',
+  viewOrderFileBtn:'Ver documento',viewOrderFileTitle:'Vista previa del documento'
 });
 
 Object.assign(copy.en,{
@@ -183,15 +202,35 @@ Object.assign(copy.en,{
   operatorBlocked:'Operator blocked and recorded in audit.',
   operatorUnblocked:'Operator unblocked and recorded in audit.',
   operatorDeleted:'Operator hidden from view (preserved in database and recorded in audit).',
-  confirmSoftDeleteOperator:'Hide this operator from the interface? Their record will remain in MongoDB and the action will be logged in audit.'
+  confirmSoftDeleteOperator:'Hide this operator from the interface? Their record will remain in MongoDB and the action will be logged in audit.',
+  patientMenu:'Patient panel',examStatusHeading:'Exam status',examOrdersHeading:'Exam orders',
+  requestExamBtn:'Request exam',requestExamTitle:'Request exam for patient',
+  requestExamHint:'Create an exam order for one of your linked patients. It will appear in the operator panel and in the patient exam status view.',
+  examNameLabel:'Requested exam name',examNotesLabel:'Notes (optional)',requestExamSubmit:'Create exam order',
+  orderCreated:'Exam order created and recorded in audit.',
+  patientOrdersHint:'Exams requested by your clinician. Select one if performed at an external centre to upload the file and track its status.',
+  operatorOrdersHint:'Update the status of clinician exam orders (Pending → Confirmed → Validated) or attach the exam file.',
+  searchOrdersLabel:'Search by exam, patient or clinician',noExamOrders:'No exam orders recorded yet.',
+  orderStatus_pending:'Pending',orderStatus_confirmed:'Confirmed',orderStatus_validated:'Validated',
+  requestedBy:'Requested by',fileAttached:'Attached file',noFileAttached:'No file attached yet',
+  uploadExternalForOrder:'Upload file (external centre)',replaceOrderFile:'Replace file',attachOrderFile:'Attach file',
+  orderUploadTitle:'Upload file to exam order',orderUploadSubmit:'Upload file',
+  orderFileUploaded:'File uploaded and linked to the exam order.',
+  originCenterOptional:'Originating centre (empty = internal clinic exam)',
+  btnConfirmOrder:'Confirm',btnValidateOrder:'Validate',btnValidateNeedsFile:'Validate (upload file first)',
+  orderConfirmed:'Order moved to Confirmed and logged in audit.',
+  orderValidated:'Order moved to Validated and logged in audit.',
+  FILE_REQUIRED_TO_VALIDATE:'You must upload or attach the exam file before validating this order.',
+  viewOrderFileBtn:'View document',viewOrderFileTitle:'Document preview'
 });
 
 let staffPatients=[], staffClinicians=[], staffOperators=[], staffLinks=[], staffQuery='', uploadTarget=null, staffUploadKey='', recentUploads=[];
+let examOrders=[], patientTab='exams', operatorOrderQuery='', activeOrderForUpload=null;
 // Lo que cada rol puede cargar desde la interfaz (el backend lo vuelve a exigir).
 const UPLOAD_ORIGIN={operator:'external',clinician:'internal'};
 let clinicianPatients=[], issuedCode=null, issuedInvitation=null;
 let clinicianTab='exams', selectedClinicianPatient=null, clinicianPatientQuery='';
-let operatorTab='upload';
+let operatorTab='orders';
 let adminTab='patients', adminClinicianQuery='', adminOperatorQuery='';
 let expandedAdminPatients=new Set(), editingAdminPatientId=null;
 let expandedAdminClinicians=new Set(), editingAdminClinicianId=null;
@@ -208,14 +247,22 @@ const patientEmail=p=>p.contact_email||(p.contact&&p.contact.email)||'';
 async function searchPatients(){staffPatients=(await api('/api/v1/patients?query='+encodeURIComponent(staffQuery))).results;}
 async function loadStaff(){
   if(!me)return;
+  if(isRole('patient')){
+    examOrders=(await api('/api/v1/exam-orders')).results;
+    return;
+  }
   if(isRole('clinician')){
     clinicianPatients=await api('/api/patients');
+    examOrders=(await api('/api/v1/exam-orders')).results;
     if(selectedClinicianPatient&&!clinicianPatients.some(p=>p.patient_id===selectedClinicianPatient))selectedClinicianPatient=null;
     return;
   }
   if(!STAFF_ROLES.includes(me.role))return;
   await searchPatients();
   if(uploadTarget&&!staffPatients.some(p=>p.patient_id===uploadTarget.patient_id))uploadTarget=null;
+  if(isRole('operator')){
+    examOrders=(await api('/api/v1/exam-orders')).results;
+  }
   if(isRole('admin')){
     staffClinicians=(await api('/api/v1/clinicians')).results;
     staffOperators=(await api('/api/v1/operators')).results;
@@ -224,11 +271,13 @@ async function loadStaff(){
 }
 
 function sidebarConfigForRole(){
+  if(isRole('patient'))return {title:'patientMenu',active:patientTab,onSelect:id=>{patientTab=id;clearNotice();render();},items:[{id:'exams',icon:'📄',label:'exams'},{id:'orders',icon:'📊',label:'examStatusHeading'}]};
   if(isRole('clinician'))return {title:'clinicianMenu',active:clinicianTab,onSelect:id=>{
     if(id==='upload'){openClinicianUploadDialog();return;}
+    if(id==='order'){openClinicianOrderDialog();return;}
     clinicianTab=id;clearNotice();render();
-  },items:[{id:'exams',icon:'📄',label:'exams'},{id:'patients',icon:'👥',label:'patientsHeading'},{id:'upload',icon:'📤',label:'upload'}]};
-  if(isRole('operator'))return {title:'operatorMenu',active:operatorTab,onSelect:id=>{operatorTab=id;clearNotice();render();},items:[{id:'upload',icon:'📤',label:'uploadExamsHeading'},{id:'patients',icon:'👥',label:'patientsHeading'}]};
+  },items:[{id:'exams',icon:'📄',label:'exams'},{id:'patients',icon:'👥',label:'patientsHeading'},{id:'order',icon:'📝',label:'requestExamBtn'},{id:'upload',icon:'📤',label:'upload'}]};
+  if(isRole('operator'))return {title:'operatorMenu',active:operatorTab,onSelect:id=>{operatorTab=id;clearNotice();render();},items:[{id:'orders',icon:'📋',label:'examOrdersHeading'},{id:'upload',icon:'📤',label:'uploadExamsHeading'},{id:'patients',icon:'👥',label:'patientsHeading'}]};
   if(isRole('admin'))return {title:'adminMenu',active:adminTab,onSelect:id=>{
     if(id==='register'){openRegisterDialog();return;}
     adminTab=id;clearNotice();render();
@@ -263,7 +312,10 @@ function renderSelectedPatientBanner(){
   const info=el('div',undefined,'selected-patient-info');
   info.append(el('div',t('selectedPatientEyebrow'),'eyebrow'));
   info.append(el('h2',patientFullName(p)));
-  const docCount=documents.filter(d=>d.patient_id===p.patient_id).length;
+  const pDocs=documents.filter(d=>d.patient_id===p.patient_id);
+  const pSeen=new Set(pDocs.map(d=>d.document_id));
+  const pExtraOrders=examOrders.filter(o=>o.patient_id===p.patient_id&&(!o.document_id||!pSeen.has(o.document_id)));
+  const docCount=pDocs.length+pExtraOrders.length;
   const metaParts=[p.patient_id];
   if(patientDocId(p))metaParts.push(patientDocId(p));
   if(patientEmail(p))metaParts.push(patientEmail(p));
@@ -304,7 +356,10 @@ function renderClinicianPatients(){
     if(patientDocId(p))parts.push(patientDocId(p));
     if(patientEmail(p))parts.push(patientEmail(p));
     info.append(el('small',parts.join(' · '),'muted'));
-    const docCount=documents.filter(d=>d.patient_id===p.patient_id).length;
+    const pDocs=documents.filter(d=>d.patient_id===p.patient_id);
+  const pSeen=new Set(pDocs.map(d=>d.document_id));
+  const pExtraOrders=examOrders.filter(o=>o.patient_id===p.patient_id&&(!o.document_id||!pSeen.has(o.document_id)));
+  const docCount=pDocs.length+pExtraOrders.length;
     const right=el('div',undefined,'actions');
     right.append(el('span',docCount===1?t('patientExamCountOne'):docCount+' '+t('patientExamCountMany'),'badge'));
     const openBtn=el('button',t('viewPatientExams'),'primary');openBtn.type='button';
@@ -356,6 +411,8 @@ function renderStaff(){
     heading.textContent=t(inPatients?'patientsHeading':'exams');
     $('role-hint').textContent=t(inPatients?'clinicianPatientsHint':'clinicianDelivery');
     $('patient-search').hidden=true;
+    if($('patient-orders-panel'))$('patient-orders-panel').hidden=true;
+    if($('operator-orders'))$('operator-orders').hidden=true;
     $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-operators').hidden=$('admin-links').hidden=true;
     $('staff-workspace').hidden=true;
     document.querySelector('.documents-panel').hidden=inPatients;
@@ -366,17 +423,22 @@ function renderStaff(){
   }
   $('clinician-patients-panel').hidden=true;
   $('selected-patient-banner').hidden=true;
+  if($('patient-orders-panel'))$('patient-orders-panel').hidden=true;
   if(isRole('operator')){
-    const inUpload=operatorTab==='upload';
-    heading.textContent=t(inUpload?'uploadExamsHeading':'patientsHeading');
-    $('role-hint').textContent=t('operatorDelivery');
+    const inUpload=operatorTab==='upload',inOrders=operatorTab==='orders';
+    heading.textContent=t(inOrders?'examOrdersHeading':inUpload?'uploadExamsHeading':'patientsHeading');
+    $('role-hint').textContent=t(inOrders?'operatorOrdersHint':'operatorDelivery');
     $('staff-workspace').hidden=false;
     $('admin-create').hidden=$('admin-clinicians').hidden=$('admin-operators').hidden=$('admin-links').hidden=true;
+    if($('operator-orders'))$('operator-orders').hidden=!inOrders;
     $('staff-upload').hidden=!inUpload;
-    $('patient-search').hidden=inUpload;
-    if(inUpload)renderStaffUpload();else renderOperatorPatients();
+    $('patient-search').hidden=inUpload||inOrders;
+    if(inOrders)renderOperatorOrders();
+    else if(inUpload)renderStaffUpload();
+    else renderOperatorPatients();
     return;
   }
+  if($('operator-orders'))$('operator-orders').hidden=true;
   if(isRole('admin')){
     const headingKey=adminTab==='clinicians'?'cliniciansHeading':adminTab==='operators'?'operatorsHeading':adminTab==='links'?'linksHeading':'patientsHeading';
     heading.textContent=t(headingKey);
@@ -395,8 +457,14 @@ function renderStaff(){
     return;
   }
   // Paciente
-  heading.textContent=t('exams');
+  const inOrders=patientTab==='orders';
+  heading.textContent=t(inOrders?'examStatusHeading':'exams');
+  if(inOrders)$('role-hint').textContent=t('patientOrdersHint');
   $('staff-workspace').hidden=true;
+  if($('patient-orders-panel'))$('patient-orders-panel').hidden=!inOrders;
+  document.querySelector('.documents-panel').hidden=inOrders;
+  $('structured-workspace').hidden=inOrders;
+  if(inOrders)renderPatientOrders();
 }
 
 function renderOperatorPatients(){
@@ -875,6 +943,204 @@ if($('clinician-upload-form'))$('clinician-upload-form').onsubmit=e=>{e.preventD
   clinicianTab='exams';await refresh();notify(t('clinicianUploaded'));
 });};
 
+// --- Órdenes de exámenes: Médico solicita -> Paciente sube / ve estado -> Operador actualiza estados ---
+function orderBadgeClass(status){
+  if(status==='validated')return 'badge state-active';
+  if(status==='confirmed')return 'badge';
+  return 'badge state-blocked';
+}
+
+function renderPatientOrders(){
+  const list=$('patient-orders-list');if(!list)return;
+  list.replaceChildren();
+  if($('patient-orders-count'))$('patient-orders-count').textContent=String(examOrders.length);
+  if(!examOrders.length){list.append(el('p',t('noExamOrders'),'muted'));return;}
+  for(const o of examOrders){
+    const card=el('article',undefined,'clinician-patient-card');
+    const info=el('div',undefined,'clinician-patient-info');
+    info.append(el('strong',o.exam_name));
+    const meta=[t('docType_'+(o.document_type||'clinical_document')),t('requestedBy')+': '+o.clinician_name];
+    if(o.created_at)meta.push(date(o.created_at));
+    info.append(el('small',meta.join(' · '),'muted'));
+    if(o.notes)info.append(el('small',o.notes,'muted'));
+    const fileTxt=o.filename?(t('fileAttached')+': '+o.filename+(o.origin_center?' · '+o.origin_center:'')):t('noFileAttached');
+    info.append(el('small',fileTxt));
+    const right=el('div',undefined,'actions');
+    right.append(el('span',t('orderStatus_'+o.status),orderBadgeClass(o.status)));
+    if(o.document_id){
+      const viewBtn=el('button','👁️ '+t('viewOrderFileBtn'));viewBtn.type='button';
+      viewBtn.onclick=()=>perform(viewBtn,()=>openOrderPreviewDialog(o));
+      right.append(viewBtn);
+    }
+    if(o.status!=='validated'){
+      const upBtn=el('button','📤 '+t(o.filename?'replaceOrderFile':'uploadExternalForOrder'),'primary');
+      upBtn.type='button';
+      upBtn.onclick=()=>openOrderUploadDialog(o);
+      right.append(upBtn);
+    }
+    card.append(info,right);
+    list.append(card);
+  }
+}
+
+function renderOperatorOrders(){
+  const list=$('operator-orders-list');if(!list)return;
+  list.replaceChildren();
+  const q=operatorOrderQuery.toLocaleLowerCase(lang);
+  const matches=examOrders.filter(o=>{
+    if(!q)return true;
+    return [o.exam_name,o.patient_name,o.patient_id,o.clinician_name,o.status,o.filename||'',o.origin_center||''].join(' ').toLocaleLowerCase(lang).includes(q);
+  });
+  if($('operator-orders-count'))$('operator-orders-count').textContent=String(matches.length);
+  if(!matches.length){list.append(el('p',t('noExamOrders'),'muted'));return;}
+  for(const o of matches){
+    const card=el('article',undefined,'clinician-patient-card');
+    const info=el('div',undefined,'clinician-patient-info');
+    info.append(el('strong',o.exam_name+' · '+o.patient_name));
+    const meta=[o.patient_id,t('docType_'+(o.document_type||'clinical_document')),t('requestedBy')+': '+o.clinician_name];
+    if(o.created_at)meta.push(date(o.created_at));
+    info.append(el('small',meta.join(' · '),'muted'));
+    if(o.notes)info.append(el('small',o.notes,'muted'));
+    const fileTxt=o.filename?(t('fileAttached')+': '+o.filename+(o.origin_center?' · '+o.origin_center:' (interno)')):t('noFileAttached');
+    info.append(el('small',fileTxt));
+    const right=el('div',undefined,'actions');
+    right.append(el('span',t('orderStatus_'+o.status),orderBadgeClass(o.status)));
+    if(o.document_id){
+      const viewBtn=el('button','👁️ '+t('viewOrderFileBtn'));viewBtn.type='button';
+      viewBtn.onclick=()=>perform(viewBtn,()=>openOrderPreviewDialog(o));
+      right.append(viewBtn);
+    }
+    if(o.status!=='validated'){
+      const upBtn=el('button','📎 '+t(o.filename?'replaceOrderFile':'attachOrderFile'));
+      upBtn.type='button';
+      upBtn.onclick=()=>openOrderUploadDialog(o);
+      right.append(upBtn);
+    }
+    if(o.status==='pending'){
+      const cBtn=el('button','✓ '+t('btnConfirmOrder'),'primary');cBtn.type='button';
+      cBtn.onclick=()=>perform(cBtn,async()=>{
+        await api('/api/v1/exam-orders/'+encodeURIComponent(o.order_id)+'/status',{method:'PATCH',body:JSON.stringify({status:'confirmed'})});
+        await loadStaff();render();notify(t('orderConfirmed'));
+      });
+      right.append(cBtn);
+    }else if(o.status==='confirmed'){
+      const hasFile=Boolean(o.document_id||o.filename);
+      const vBtn=el('button',hasFile?('✅ '+t('btnValidateOrder')):('🔒 '+t('btnValidateNeedsFile')),hasFile?'primary':'quiet');
+      vBtn.type='button';
+      if(!hasFile){
+        vBtn.disabled=true;
+        vBtn.title=t('FILE_REQUIRED_TO_VALIDATE');
+      }else{
+        vBtn.onclick=()=>perform(vBtn,async()=>{
+          await api('/api/v1/exam-orders/'+encodeURIComponent(o.order_id)+'/status',{method:'PATCH',body:JSON.stringify({status:'validated'})});
+          await loadStaff();render();notify(t('orderValidated'));
+        });
+      }
+      right.append(vBtn);
+    }
+    card.append(info,right);
+    list.append(card);
+  }
+}
+
+function openClinicianOrderDialog(){
+  const select=$('co-patient');if(!select)return;
+  const current=selectedClinicianPatient||select.value;
+  select.replaceChildren();
+  if(!clinicianPatients.length){const o=el('option',t('noLinkedPatients'));o.value='';select.append(o);}
+  for(const p of clinicianPatients){const o=el('option',p.first_name+' '+p.last_name+' · '+p.patient_id);o.value=p.patient_id;select.append(o);}
+  if(clinicianPatients.some(p=>p.patient_id===current))select.value=current;
+  clearNotice();
+  const dlg=$('clinician-order-dialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+function closeClinicianOrderDialog(){const dlg=$('clinician-order-dialog');if(dlg&&dlg.open)dlg.close();}
+if($('close-clinician-order-dialog'))$('close-clinician-order-dialog').onclick=closeClinicianOrderDialog;
+if($('clinician-order-dialog'))$('clinician-order-dialog').addEventListener('click',e=>{if(e.target===$('clinician-order-dialog'))closeClinicianOrderDialog();});
+if($('clinician-order-form'))$('clinician-order-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  const patient_id=$('co-patient').value,exam_name=$('co-name').value.trim(),document_type=$('co-type').value,notes=$('co-notes').value.trim();
+  if(!patient_id)throw Error('PATIENT_REQUIRED');
+  await api('/api/v1/exam-orders',{method:'POST',body:JSON.stringify({patient_id,exam_name,document_type,notes})});
+  $('clinician-order-form').reset();closeClinicianOrderDialog();
+  await loadStaff();render();notify(t('orderCreated'));
+});};
+
+function openOrderUploadDialog(order){
+  activeOrderForUpload=order;
+  $('order-upload-form').reset();
+  $('ou-order-summary').textContent=order.exam_name+' · '+order.patient_name+' ('+t('orderStatus_'+order.status)+')';
+  const isPat=isRole('patient');
+  $('ou-center').required=isPat;
+  $('ou-center-label').textContent=t(isPat?'originCenter':'originCenterOptional');
+  clearNotice();
+  const dlg=$('order-upload-dialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+function closeOrderUploadDialog(){activeOrderForUpload=null;const dlg=$('order-upload-dialog');if(dlg&&dlg.open)dlg.close();}
+if($('close-order-upload-dialog'))$('close-order-upload-dialog').onclick=closeOrderUploadDialog;
+if($('order-upload-dialog'))$('order-upload-dialog').addEventListener('click',e=>{if(e.target===$('order-upload-dialog'))closeOrderUploadDialog();});
+if($('order-upload-form'))$('order-upload-form').onsubmit=e=>{e.preventDefault();perform(e.submitter,async()=>{
+  if(!activeOrderForUpload)return;
+  const file=$('ou-file').files[0];
+  if(!file)throw Error('EMPTY_FILE');if(file.size>4*1024*1024)throw Error('FILE_TOO_LARGE');
+  const media=mediaTypeOf(file);
+  if(activeOrderForUpload.document_type==='xray_image'&&!['image/png','image/jpeg'].includes(media))throw Error('XRAY_IMAGE_REQUIRED');
+  const center=$('ou-center').value.trim();
+  if(isRole('patient')&&center.length<2)throw Error('CENTER_REQUIRED');
+  const headers={'Content-Type':media,'X-File-Name':encodeURIComponent(file.name)};
+  if(center.length>=2){headers['X-Origin-Center']=encodeURIComponent(center);headers['X-Exam-Origin']='external';}
+  else headers['X-Exam-Origin']='internal';
+  await api('/api/v1/exam-orders/'+encodeURIComponent(activeOrderForUpload.order_id)+'/upload',{method:'POST',headers,body:file});
+  $('order-upload-form').reset();closeOrderUploadDialog();
+  await refresh();notify(t('orderFileUploaded'));
+});};
+if($('operator-order-search'))$('operator-order-search').oninput=e=>{operatorOrderQuery=e.target.value.trim();renderOperatorOrders();};
+
+let orderPreviewURL='';
+function clearOrderPreview(){
+  if(orderPreviewURL){URL.revokeObjectURL(orderPreviewURL);orderPreviewURL='';}
+  if($('op-preview-body'))$('op-preview-body').replaceChildren();
+}
+function closeOrderPreviewDialog(){
+  clearOrderPreview();
+  const dlg=$('order-preview-dialog');
+  if(dlg&&dlg.open)dlg.close();
+}
+if($('close-order-preview-dialog'))$('close-order-preview-dialog').onclick=closeOrderPreviewDialog;
+if($('order-preview-dialog')){
+  $('order-preview-dialog').addEventListener('click',e=>{if(e.target===$('order-preview-dialog'))closeOrderPreviewDialog();});
+  $('order-preview-dialog').addEventListener('close',clearOrderPreview);
+}
+async function openOrderPreviewDialog(order){
+  const res=await fetch('/api/v1/exam-orders/'+encodeURIComponent(order.order_id)+'/file',{headers:{Authorization:'Bearer '+token}});
+  if(!res.ok){if(res.status===401)signout();throw Error('genericError');}
+  const ctype=(res.headers.get('content-type')||'').split(';')[0].trim();
+  const blob=await res.blob();
+  clearOrderPreview();
+  orderPreviewURL=URL.createObjectURL(blob);
+  const metaParts=[order.exam_name,order.patient_name,order.filename||''];
+  if(order.origin_center)metaParts.push(order.origin_center);
+  $('op-preview-meta').textContent=metaParts.filter(Boolean).join(' · ');
+  const body=$('op-preview-body');body.replaceChildren();
+  if(ctype==='application/pdf'){
+    const viewer=el('div',undefined,'pdf-viewer');
+    body.append(viewer);
+    renderPDF(blob,viewer);
+  }else if(ctype.startsWith('image/')){
+    const img=el('img');img.src=orderPreviewURL;img.alt=order.filename||'Documento';img.style.maxWidth='100%';img.style.borderRadius='10px';
+    body.append(img);
+  }else if(ctype.startsWith('video/')){
+    const vid=el('video');vid.src=orderPreviewURL;vid.controls=true;vid.style.maxWidth='100%';vid.style.borderRadius='10px';
+    body.append(vid);
+  }
+  const dlWrap=el('div',undefined,'actions');dlWrap.style.marginTop='12px';
+  const dl=el('a','⬇️ '+t('download'),'badge');dl.href=orderPreviewURL;dl.download=order.filename||'examen';
+  dlWrap.append(dl);
+  body.append(dlWrap);
+  const dlg=$('order-preview-dialog');
+  if(dlg&&!dlg.open)dlg.showModal();
+}
+
 function invitationCodeButton(p){
   const b=el('button','📨 '+t('issueInvitationBtn'));b.type='button';
   b.onclick=()=>perform(b,async()=>{
@@ -1023,8 +1289,7 @@ function syncLoginUI(){
     }
   }else{
     $('staff-login-subtitle').textContent=t('staffLoginSubtitle_'+activeLoginRole);
-    const placeholders={clinician:'clinician.alpha@wellq.test',admin:'admin.alpha@wellq.test',operator:'operator.alpha@wellq.test'};
-    $('staff-email').placeholder=placeholders[activeLoginRole]||'usuario@wellq.test';
+    $('staff-email').placeholder='ejemplo@gmail.com';
     $('staff-login-submit').textContent=t('enter');
   }
 }
@@ -1104,7 +1369,14 @@ if($('code-form'))$('code-form').onsubmit=e=>{e.preventDefault();perform(e.submi
 // Al salir no quedan datos de pacientes del perfil anterior en pantalla.
 $('logout').addEventListener('click',()=>{
   clinicianPatients=[];issuedCode=null;issuedInvitation=null;clinicianTab='exams';selectedClinicianPatient=null;clinicianPatientQuery='';
-  operatorTab='upload';adminTab='patients';adminClinicianQuery='';adminOperatorQuery='';
+  operatorTab='orders';patientTab='exams';adminTab='patients';adminClinicianQuery='';adminOperatorQuery='';operatorOrderQuery='';
+  examOrders=[];activeOrderForUpload=null;
+  closeClinicianOrderDialog();closeOrderUploadDialog();
+  if($('clinician-order-form'))$('clinician-order-form').reset();
+  if($('order-upload-form'))$('order-upload-form').reset();
+  if($('operator-order-search'))$('operator-order-search').value='';
+  if($('patient-orders-list'))$('patient-orders-list').replaceChildren();
+  if($('operator-orders-list'))$('operator-orders-list').replaceChildren();
   activeLoginRole=null;resetPatientLoginForms();
   expandedAdminPatients.clear();editingAdminPatientId=null;expandedAdminClinicians.clear();editingAdminClinicianId=null;expandedAdminOperators.clear();editingAdminOperatorId=null;expandedAdminLinks.clear();
   $('clinician-patient-search').value='';$('admin-clinician-search').value='';if($('admin-operator-search'))$('admin-operator-search').value='';

@@ -27,7 +27,7 @@ def initialize(db, password):
     """Only seeds synthetic demo DBs; never imports the supplied document's data."""
     collections = ('tenants', 'patients', 'clinics', 'clinicians', 'cases', 'users',
                    'care_team_links', 'clinical_tests', 'security_events', 'exam_documents',
-                   'logins', 'invitation_codes')
+                   'logins', 'invitation_codes', 'exam_orders')
     for name in collections:
         if name not in db.list_collection_names():
             try:
@@ -60,6 +60,9 @@ def initialize(db, password):
     db.invitation_codes.create_index([('client_id', 1), ('phone_norm', 1)])
     db.invitation_codes.create_index([('client_id', 1), ('patient_id', 1)])
     db.invitation_codes.create_index('code', unique=True)
+    db.exam_orders.create_index([('client_id', 1), ('patient_id', 1), ('created_at', -1)])
+    db.exam_orders.create_index([('client_id', 1), ('clinician_id', 1), ('created_at', -1)])
+    db.exam_orders.create_index([('client_id', 1), ('status', 1)])
     now = now_string()
     def insert(collection, identifier, **fields):
         db[collection].update_one({'_id': identifier}, {'$setOnInsert': {'_id': identifier,

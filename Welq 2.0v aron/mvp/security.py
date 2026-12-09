@@ -27,6 +27,13 @@ PERMISSIONS = {
     }),
 }
 
+ORDER_PERMISSIONS = {
+    'patient': frozenset({'order:read_own', 'order:upload_own'}),
+    'clinician': frozenset({'order:create', 'order:read_assigned'}),
+    'operator': frozenset({'order:read_all', 'order:update_status', 'order:upload'}),
+    'admin': frozenset({'order:read_all'}),
+}
+
 
 def hash_password(password):
     salt = secrets.token_hex(16)
