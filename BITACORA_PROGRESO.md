@@ -448,8 +448,11 @@ integrante humano. El protocolo completo está en `AGENTS.md`.
 | 2026-09-30 (noche) | Claude (vía Vicente) | Informe para Sebastián (interfaz/privacidad/Vercel), subida a GitHub; auditoría completa de `main` (sin secretos, sin binarios grandes, CI verde) y corrección: README actualizado + fusión de `docs/bitacoras-y-evidencias-vicente` en `main` + eliminación de archivo duplicado. Ramas feature dejadas intencionalmente sin integrar | `main`, commits `7fc7e1c`/`8d53031`, pusheados | Vicente | Validado |
 | 2026-10-01 | Codex (vía Sebastián) | MVP real FastAPI + MongoDB, JWT, aislamiento multi-tenant, 37 pruebas, interfaz web de prueba | rama `feature/wellq-mvp-mongodb`, commit `87b272d`/`5cd26c5` | Revisado por Claude a nivel de código (sólido); validación humana de fondo y PR pendientes | En revisión |
 | 2026-10-03 | Claude (vía Vicente) | Registro del giro de prioridad (cronograma Duoc), de los pedidos del correo de Karina (ST-024 a 026), del checklist de documentos de Fase 2 y HITO 3, y del estado de la nomenclatura de evidencias | `BITACORA_STAKEHOLDERS.md`, `BITACORA_PROGRESO.md`, `PLAN_FASES_COMPONENTES.md` | Vicente | Pendiente |
+| 2026-12-08 | Codex (vía Sebastián) | Diagnóstico de CI y ajuste temporal del runner para el check MongoDB del MVP académico | `.github/workflows/mvp.yml`, rama local `fix/ci-mongodb-runner-2026-12-08` | Pendiente | Por revisar |
 
 ## Oportunidades de mejora detectadas
+
+El job [MongoDB MVP checks de `main` en `8892fb7`](https://github.com/seebago/capstone/actions/runs/47972709156/job/147162495246) se detuvo antes de instalar dependencias o ejecutar pruebas. MongoDB 8.0.26 rechazó el kernel del runner Ubuntu 26.04 ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)). La rama local fija temporalmente el job a Ubuntu 22.04, cuya imagen documenta un kernel 6.8, y conserva la versión de MongoDB y el comando de pruebas. En Windows, MongoDB 8.0.26 y las 28 versiones del lockfile permitieron ejecutar 62 pruebas y 15 subcasos del MVP, además de la demo de dominio. La confirmación en GitHub Actions queda pendiente de revisión humana y publicación autorizada.
 
 **OM-01 — Documentación que describe un repositorio que no existe.**
 `COMPARACION_ARQUITECTURAS_WELLQ.md` §13 afirma que la entrega se hizo
