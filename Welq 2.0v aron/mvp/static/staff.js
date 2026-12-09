@@ -1117,8 +1117,7 @@ $('logout').addEventListener('click',()=>{
   $('patient-results').replaceChildren();$('clinicians-list').replaceChildren();if($('operators-list'))$('operators-list').replaceChildren();$('links-list').replaceChildren();
   syncLoginUI();
 });
-if($('enter-admin'))$('enter-admin').onclick=e=>enterDemo('admin',e.currentTarget);
-if($('enter-operator'))$('enter-operator').onclick=e=>enterDemo('operator',e.currentTarget);
+// Los 4 botones enter-* abren su vista de login dedicada vía [data-login-role].
 
 if($('profile-menu-btn')){
   $('profile-menu-btn').onclick=e=>{

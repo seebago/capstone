@@ -150,8 +150,7 @@ async function enterDemo(role,button){
  try{await perform(button,async()=>{const result=await api('/api/demo/session',{method:'POST',body:JSON.stringify({role})});token=result.access_token;me=await api('/api/me');await refresh();syncProfileView();});}
  finally{buttons.forEach(b=>b.disabled=false);}
 }
-if($('enter-patient'))$('enter-patient').onclick=e=>enterDemo('patient',e.currentTarget);
-if($('enter-clinician'))$('enter-clinician').onclick=e=>enterDemo('clinician',e.currentTarget);
+// Acceso por rol gestionado por staff.js con login dedicado + JWT.
 $('logout').onclick=()=>{signout();clearNotice();};$('refresh').onclick=e=>perform(e.currentTarget,refresh);
 let uploadKey='';
 $('exam-file').onchange=()=>{uploadKey=crypto.randomUUID();clearNotice();};

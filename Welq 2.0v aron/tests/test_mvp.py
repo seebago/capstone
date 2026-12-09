@@ -56,7 +56,7 @@ def test_health_and_ui(setup):
     assert client.get('/api/health').json()['database'] == 'MongoDB'
     page = client.get('/')
     assert page.status_code == 200 and 'enter-patient' in page.text and 'enter-clinician' in page.text
-    assert 'type="password"' not in page.text and 'id="email"' not in page.text
+    assert 'id="patient-phone-form"' in page.text and 'id="patient-invitation-form"' in page.text and 'id="staff-login-form"' in page.text
     assert client.get('/static/app.js').status_code == 200
 
 
